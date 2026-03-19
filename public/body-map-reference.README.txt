@@ -1,0 +1,7 @@
+Drop your preferred body-map image file here as:
+public/body-map-reference.png
+
+Notes:
+- The app first tries /body-map-reference.png.
+- If missing, it falls back to the built-in image in src/.
+- For best front/back split behavior, use a single image with front on the left and back on the right.

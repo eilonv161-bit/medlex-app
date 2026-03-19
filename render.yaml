@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: medlex
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    autoDeploy: true
+    healthCheckPath: /api/health
+    disk:
+      name: medlex-storage
+      mountPath: /opt/render/project/src/storage
+      sizeGB: 10
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MEDLEX_STORAGE_ROOT
+        value: /opt/render/project/src/storage
+      - key: CASE_PREP_USE_SUPABASE
+        value: "false"

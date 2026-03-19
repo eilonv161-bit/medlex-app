@@ -1,0 +1,28 @@
+node_modules/
+dist/
+.env
+.env.local
+.medlex-runtime/
+uploads/
+data/
+test-results/
+
+*.log
+*.pid
+*.tmp
+tmp-*.png
+
+eng.traineddata
+heb.traineddata
+1g 20030604.pdf
+Attachment2081800342510300735041025 (1).pdf
+bio-law-02-022.pdf
+eilon_weiss_reichman_acceptance.pdf
+hukim-04-153.pdf
+lgbtq-611.pdf
+un_convention_on_the_rights_of_persons_with_disabilities_and_uk_mental_health_legislation.pdf
+נסח.pdf
+עבודה מסכמת - מסלול א3 .pdf
+תקנות הנכים (מבחנים לקביעת דרגות נכות), תש_ל-1969.html
+
+.DS_Store

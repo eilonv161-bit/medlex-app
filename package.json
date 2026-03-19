@@ -1,0 +1,42 @@
+{
+  "name": "maortry",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "server": "node server/index.js",
+    "start": "node server/index.js",
+    "dev:server": "node --watch server/index.js",
+    "start:medlex": "sh scripts/start-medlex.sh",
+    "stop:medlex": "sh scripts/stop-medlex.sh",
+    "knowledge:reindex": "node scripts/reindex-official-knowledge.mjs",
+    "test:smoke": "node scripts/smoke-e2e.mjs",
+    "test:ui": "node scripts/ui-smoke.mjs",
+    "build": "vite build",
+    "build:all": "npm run build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.68",
+    "@supabase/supabase-js": "^2.97.0",
+    "cheerio": "^1.2.0",
+    "cors": "^2.8.5",
+    "dotenv": "^17.3.1",
+    "express": "^4.21.2",
+    "iconv-lite": "^0.7.2",
+    "lucide-react": "^0.577.0",
+    "multer": "^2.0.2",
+    "pdf-parse": "^1.1.4",
+    "pdfjs-dist": "^4.10.38",
+    "pg": "^8.20.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tesseract.js": "^5.1.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "playwright": "^1.58.2",
+    "vite": "^5.4.10"
+  }
+}
