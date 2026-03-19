@@ -161,6 +161,40 @@
   gap: 10px;
 }
 
+.auth-login-fallback-cta {
+  width: 100%;
+  max-width: 520px;
+  min-height: 52px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f172a;
+  font-size: 0.98rem;
+  font-weight: 700;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.auth-login-fallback-cta:hover {
+  transform: translateY(-1px);
+  border-color: rgba(37, 99, 235, 0.26);
+  background: #ffffff;
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.08);
+}
+
+.auth-login-fallback-cta:focus-visible {
+  outline: 3px solid rgba(37, 99, 235, 0.24);
+  outline-offset: 3px;
+}
+
+.auth-login-fallback-note {
+  margin: 0;
+  max-width: 520px;
+  color: #64748b;
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
 .auth-google-cta-premium {
   width: 100%;
   max-width: 520px;

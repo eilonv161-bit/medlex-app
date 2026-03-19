@@ -607,6 +607,8 @@ const UI_TRANSLATIONS = {
       headline: 'מחזקים את התיק הרפואי שלך בצורה חכמה, מסודרת ומבוססת',
       subtitle: 'המערכת מנתחת מסמכים רפואיים, מזהה פערים, מחברת לתקנות ומכינה אותך נכון לוועדה.',
       startWithGoogle: 'התחל עם Google',
+      continueWithoutGoogle: 'המשך בלי Gmail',
+      continueWithoutGoogleHelper: 'כניסה מהירה למצב עבודה פתוח עד שנסגור את Google',
       secureFast: 'כניסה מאובטחת ומהירה',
       googleUnavailable: 'התחברות עם Google לא זמינה כרגע',
       noShare: 'לא יתבצע שיתוף ללא אישורך',
@@ -729,6 +731,8 @@ const UI_TRANSLATIONS = {
       headline: 'Strengthen your medical case in a smart, structured, evidence-based way',
       subtitle: 'The system analyzes medical documents, detects gaps, maps findings to regulations, and prepares you for committee.',
       startWithGoogle: 'Start with Google',
+      continueWithoutGoogle: 'Continue without Gmail',
+      continueWithoutGoogleHelper: 'Quick entry into open review mode until Google sign-in is fully fixed',
       secureFast: 'Fast, secure sign in',
       googleUnavailable: 'Google sign in is not available right now',
       noShare: 'Nothing is shared without your approval',
@@ -5202,6 +5206,14 @@ function App() {
     setCommitteePrepBusyItem('')
   }
 
+  function continueWithoutGoogle() {
+    if (typeof window === 'undefined') return
+    const next = new URL(window.location.href)
+    next.searchParams.set('preview', '1')
+    next.searchParams.delete('public')
+    window.location.href = next.toString()
+  }
+
   function openNavDrawer() {
     setNavDrawerOpen(true)
   }
@@ -7571,7 +7583,15 @@ function App() {
                     </>
                   )}
                 </button>
+                <button
+                  type="button"
+                  className="auth-login-fallback-cta"
+                  onClick={continueWithoutGoogle}
+                >
+                  {uiText(currentLanguage, 'login.continueWithoutGoogle')}
+                </button>
                 <p className="auth-cta-subnote">{loginHelperText}</p>
+                <p className="auth-login-fallback-note">{uiText(currentLanguage, 'login.continueWithoutGoogleHelper')}</p>
                 <p className="auth-login-privacy-note">{uiText(currentLanguage, 'login.noShare')}</p>
               </div>
 
