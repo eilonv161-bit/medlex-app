@@ -2952,6 +2952,20 @@ function shouldEnablePublicReviewMode() {
   }
 }
 
+function detectCompactDeviceExperience() {
+  if (typeof window === 'undefined') return false
+  try {
+    const ua = String(window.navigator?.userAgent || '').toLowerCase()
+    const touchPoints = Number(window.navigator?.maxTouchPoints || 0)
+    const isMobileUa = /iphone|ipad|ipod|android|mobile|phone|tablet/.test(ua)
+    const compactViewport = window.matchMedia('(max-width: 980px)').matches
+    const coarsePointer = window.matchMedia('(pointer: coarse)').matches
+    return compactViewport || isMobileUa || touchPoints > 0 || coarsePointer
+  } catch {
+    return false
+  }
+}
+
 const PUBLIC_REVIEW_USER = Object.freeze({
   id: 'public-review-user',
   email: 'review@medlex.local',
@@ -3065,6 +3079,7 @@ function App() {
     if (typeof window === 'undefined') return false
     return window.matchMedia('(max-width: 980px)').matches
   })
+  const [isCompactDevice, setIsCompactDevice] = useState(() => detectCompactDeviceExperience())
   const [navDrawerOpen, setNavDrawerOpen] = useState(() => {
     if (typeof window === 'undefined') return true
     const saved = window.localStorage.getItem(SIDEBAR_STATE_STORAGE_KEY)
@@ -5210,6 +5225,7 @@ function App() {
     if (typeof window === 'undefined') return
     const next = new URL(window.location.href)
     next.searchParams.set('preview', '1')
+    next.searchParams.set('intro', '1')
     next.searchParams.delete('public')
     window.location.href = next.toString()
   }
@@ -5257,6 +5273,7 @@ function App() {
     const updateViewport = (event) => {
       const matches = typeof event?.matches === 'boolean' ? event.matches : media.matches
       setIsMobileSidebarViewport(matches)
+      setIsCompactDevice(detectCompactDeviceExperience())
       setNavDrawerOpen((current) => {
         if (matches) return current
         const saved = window.localStorage.getItem(SIDEBAR_STATE_STORAGE_KEY)
@@ -13358,6 +13375,7 @@ function App() {
     'theme-light',
     `lang-${currentLanguage}`,
     `dir-${currentDirection}`,
+    isCompactDevice ? 'device-mobile' : 'device-desktop',
     navDrawerOpen ? 'nav-open' : '',
     userSettings.reducedMotion ? 'prefers-reduced-motion' : '',
     userSettings.highContrast ? 'prefers-high-contrast' : '',
@@ -13499,9 +13517,18 @@ function App() {
       )}
       headerKpis={(
         <>
-          <span>{uiText(currentLanguage, 'app.track')}: <strong>{claimTrackLabel(activeClaimTrack, currentLanguage)}</strong></span>
-          <span>{uiText(currentLanguage, 'app.caseStatus')}: <strong>{caseStatus}</strong></span>
-          <span>{uiText(currentLanguage, 'app.lastUpdate')}: <strong>{lastUpdate}</strong></span>
+          {isCompactDevice ? (
+            <>
+              <span>{uiText(currentLanguage, 'app.caseStatus')}: <strong>{caseStatus}</strong></span>
+              <span>{uiText(currentLanguage, 'sticky.readiness')}: <strong>{readinessPercent}%</strong></span>
+            </>
+          ) : (
+            <>
+              <span>{uiText(currentLanguage, 'app.track')}: <strong>{claimTrackLabel(activeClaimTrack, currentLanguage)}</strong></span>
+              <span>{uiText(currentLanguage, 'app.caseStatus')}: <strong>{caseStatus}</strong></span>
+              <span>{uiText(currentLanguage, 'app.lastUpdate')}: <strong>{lastUpdate}</strong></span>
+            </>
+          )}
         </>
       )}
       headerActions={(
@@ -13516,23 +13543,27 @@ function App() {
           >
             {uiText(currentLanguage, 'app.navigation')}
           </button>
-          <form className="app-quick-search" onSubmit={submitQuickSearch}>
-            <input
-              value={knowledgeQuery}
-              onChange={(e) => setKnowledgeQuery(e.target.value)}
-              placeholder={uiText(currentLanguage, 'app.searchPlaceholder')}
-            />
-            <button type="submit">{uiText(currentLanguage, 'app.search')}</button>
-          </form>
+          {!isCompactDevice ? (
+            <form className="app-quick-search" onSubmit={submitQuickSearch}>
+              <input
+                value={knowledgeQuery}
+                onChange={(e) => setKnowledgeQuery(e.target.value)}
+                placeholder={uiText(currentLanguage, 'app.searchPlaceholder')}
+              />
+              <button type="submit">{uiText(currentLanguage, 'app.search')}</button>
+            </form>
+          ) : null}
           <button type="button" className="premium-header-icon-btn" onClick={() => setActivePage('tasks')} aria-label={uiText(currentLanguage, 'app.alerts')}>
             {uiText(currentLanguage, 'app.alerts')}
           </button>
           <button type="button" className="premium-header-icon-btn" onClick={() => setActivePage('settings')} aria-label={uiText(currentLanguage, 'app.profile')}>
             {uiText(currentLanguage, 'app.profile')}
           </button>
-          <button type="button" className="app-signout-btn" onClick={signOut}>
-            {uiText(currentLanguage, 'app.signOut')}
-          </button>
+          {!isCompactDevice ? (
+            <button type="button" className="app-signout-btn" onClick={signOut}>
+              {uiText(currentLanguage, 'app.signOut')}
+            </button>
+          ) : null}
         </>
       )}
       layoutClassName={[

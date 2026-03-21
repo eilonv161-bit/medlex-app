@@ -195,6 +195,13 @@
   line-height: 1.55;
 }
 
+.premium-app.device-mobile .auth-login-cta-block,
+.premium-app.device-mobile .auth-login-fallback-note,
+.premium-app.device-mobile .auth-google-cta-premium,
+.premium-app.device-mobile .auth-login-fallback-cta {
+  max-width: none;
+}
+
 .auth-google-cta-premium {
   width: 100%;
   max-width: 520px;
@@ -11278,6 +11285,218 @@
   border-radius: 999px;
   background: linear-gradient(180deg, #93c5fd 0%, #2563eb 100%);
   transition: transform 150ms ease-in-out;
+}
+
+.premium-app.device-mobile .premium-header {
+  grid-template-columns: 1fr;
+  gap: 12px;
+  padding: 14px;
+}
+
+.premium-app.device-mobile .premium-header-brand,
+.premium-app.device-mobile .premium-header-kpis,
+.premium-app.device-mobile .premium-header-actions {
+  width: 100%;
+}
+
+.premium-app.device-mobile .premium-header-kpis {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.premium-app.device-mobile .premium-header-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.premium-app.device-mobile .premium-header-actions > * {
+  min-width: 0;
+}
+
+.premium-app.device-mobile .premium-header-icon-btn,
+.premium-app.device-mobile .premium-header .app-signout-btn {
+  justify-content: center;
+}
+
+.premium-app.device-mobile .sticky-case-status-bar {
+  position: static;
+  top: auto;
+  padding: 14px;
+  display: grid;
+  align-items: start;
+  gap: 12px;
+}
+
+.premium-app.device-mobile .sticky-case-status-bar .auth-primary-cta {
+  width: 100%;
+  justify-content: center;
+}
+
+.premium-app.device-mobile .sticky-case-status-copy,
+.premium-app.device-mobile .sticky-case-status-meta {
+  width: 100%;
+}
+
+.premium-app.device-mobile .sticky-case-status-meta {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.premium-app.device-mobile .sticky-case-status-bar h2 {
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.premium-app.device-mobile .premium-ai-dock {
+  position: static;
+  inset: auto;
+  width: 100%;
+  margin-top: 12px;
+  border-radius: 18px;
+  padding: 14px;
+}
+
+.premium-app.device-mobile .auth-screen-product {
+  padding: 14px;
+}
+
+.premium-app.device-mobile .medlex-product-hero {
+  padding: 1rem;
+  border-radius: 20px;
+}
+
+.premium-app.device-mobile .medlex-product-hero h1 {
+  max-width: none;
+  font-size: clamp(1.9rem, 8vw, 2.4rem);
+}
+
+.premium-app.device-mobile .medlex-step-grid,
+.premium-app.device-mobile .medlex-outcome-grid {
+  grid-template-columns: 1fr;
+}
+
+.premium-app.device-mobile .premium-layout {
+  display: block !important;
+  width: 100%;
+  max-width: 100%;
+  padding: 0 12px 88px;
+  gap: 12px;
+}
+
+.premium-app.device-mobile .premium-content {
+  order: unset;
+  width: 100%;
+  max-width: 100%;
+  display: grid;
+  gap: 12px;
+}
+
+.premium-app.device-mobile .premium-content > * {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.premium-app.device-mobile .premium-step-rail {
+  display: none !important;
+}
+
+.premium-app.device-mobile .premium-sidebar {
+  top: 0 !important;
+  right: 0 !important;
+  width: min(320px, 92vw) !important;
+  max-width: 92vw;
+  min-width: 0 !important;
+  height: 100dvh !important;
+  border-radius: 0 !important;
+  padding: 16px !important;
+  transform: translateX(105%) !important;
+}
+
+.premium-app.device-mobile .premium-sidebar.is-open {
+  transform: translateX(0) !important;
+}
+
+.premium-app.device-mobile .premium-header,
+.premium-app.device-mobile .premium-footer,
+.premium-app.device-mobile .flow-guidance-strip,
+.premium-app.device-mobile .documents-page,
+.premium-app.device-mobile .bodymap-page,
+.premium-app.device-mobile .analysis-refactor-page,
+.premium-app.device-mobile .rights-refactor-page,
+.premium-app.device-mobile .tasks-refactor-page,
+.premium-app.device-mobile .committee-flow-page,
+.premium-app.device-mobile .dashboard-home-page {
+  border-radius: 16px;
+}
+
+.premium-app.device-mobile .documents-page,
+.premium-app.device-mobile .bodymap-page,
+.premium-app.device-mobile .analysis-refactor-page,
+.premium-app.device-mobile .rights-refactor-page,
+.premium-app.device-mobile .tasks-refactor-page,
+.premium-app.device-mobile .committee-flow-page,
+.premium-app.device-mobile .dashboard-home-page {
+  padding: 14px;
+  gap: 14px;
+}
+
+.premium-app.device-mobile .page-head-row,
+.premium-app.device-mobile .flow-guidance-strip,
+.premium-app.device-mobile .documents-section-head,
+.premium-app.device-mobile .analysis-section-head,
+.premium-app.device-mobile .body-map-controls-inline,
+.premium-app.device-mobile .pain-today-actions,
+.premium-app.device-mobile .bodymap-form-actions,
+.premium-app.device-mobile .committee-summary-actions,
+.premium-app.device-mobile .committee-answer-actions,
+.premium-app.device-mobile .committee-sim-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: stretch;
+}
+
+.premium-app.device-mobile .documents-controls-bar,
+.premium-app.device-mobile .documents-quick-overview,
+.premium-app.device-mobile .dashboard-stat-grid,
+.premium-app.device-mobile .analysis-summary-grid,
+.premium-app.device-mobile .analysis-insights-grid,
+.premium-app.device-mobile .bodymap-layout-grid,
+.premium-app.device-mobile .pain-today-grid,
+.premium-app.device-mobile .committee-stage-grid,
+.premium-app.device-mobile .committee-readiness-grid,
+.premium-app.device-mobile .committee-tabs-grid,
+.premium-app.device-mobile .documents-search-groups {
+  grid-template-columns: 1fr;
+}
+
+.premium-app.device-mobile .pain-week-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.premium-app.device-mobile .documents-controls-bar input,
+.premium-app.device-mobile .documents-controls-bar select,
+.premium-app.device-mobile .documents-controls-bar button,
+.premium-app.device-mobile .flow-guidance-strip .auth-primary-cta,
+.premium-app.device-mobile .flow-guidance-strip .secondary,
+.premium-app.device-mobile .page-head-row .auth-primary-cta,
+.premium-app.device-mobile .page-head-row .secondary {
+  width: 100%;
+}
+
+.premium-app.device-mobile .page-head-row h1,
+.premium-app.device-mobile .premium-app .page-head-row h1 {
+  font-size: 24px;
+  line-height: 1.25;
+}
+
+.premium-app.device-mobile .premium-footer {
+  display: grid;
+  gap: 8px;
+  text-align: center;
 }
 
 @media (max-width: 980px) {
