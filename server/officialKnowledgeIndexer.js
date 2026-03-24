@@ -315,86 +315,128 @@ function govLinkLooksRelevant(titleText, url) {
   return GOV_KEYWORDS.some((token) => text.includes(token))
 }
 
-async function fetchBtlOfficialIndex(limit = 160) {
+function derivePageTitle($, pageUrl) {
+  const title = normalizeSpace(
+    $('meta[property="og:title"]').attr('content') ||
+      $('title').first().text() ||
+      $('h1').first().text() ||
+      titleFromUrl(pageUrl),
+  )
+  return title || titleFromUrl(pageUrl)
+}
+
+async function crawlOfficialIndex({
+  startPages = [],
+  normalizeHref,
+  isAllowedPath,
+  isRelevantLink = () => true,
+  authority,
+  limit = 180,
+}) {
   const map = new Map()
-  for (const pageUrl of BTL_START_PAGES) {
+  const queue = dedupeByUrl(
+    startPages.map((url) => ({
+      id: makeId(authority, url),
+      authority,
+      title: titleFromUrl(url),
+      url,
+      sourceType: 'official',
+      topic: inferTopicFromUrl(url, authority),
+      verifiedAt: nowIsoDate(),
+    })),
+  ).map((item) => item.url)
+  const fetched = new Set()
+
+  while (queue.length > 0 && map.size < Math.max(1, limit)) {
+    const pageUrl = queue.shift()
+    if (!pageUrl || fetched.has(pageUrl)) continue
+    fetched.add(pageUrl)
+
+    if (!map.has(pageUrl)) {
+      map.set(pageUrl, {
+        id: makeId(authority, pageUrl),
+        authority,
+        title: titleFromUrl(pageUrl),
+        url: pageUrl,
+        sourceType: 'official',
+        topic: inferTopicFromUrl(pageUrl, authority),
+        verifiedAt: nowIsoDate(),
+      })
+    }
+
     try {
       const response = await fetch(pageUrl, { headers: DEFAULT_HEADERS })
       if (!response.ok) continue
       const html = await response.text()
       const $ = loadHtml(html)
+      const currentTitle = derivePageTitle($, pageUrl)
+      map.set(pageUrl, {
+        ...map.get(pageUrl),
+        title: currentTitle,
+        topic: inferTopicFromUrl(pageUrl, authority),
+      })
+
       $('a[href]').each((_idx, element) => {
         const href = String($(element).attr('href') || '').trim()
-        const absolute = normalizeBtlHref(href)
+        const absolute = normalizeHref(href)
         if (!absolute) return
-        if (!isAllowedBtlPath(absolute)) return
+        if (!isAllowedPath(absolute)) return
         const titleText = normalizeSpace($(element).text())
+        if (!isRelevantLink(titleText, absolute)) return
+
         if (!map.has(absolute)) {
           map.set(absolute, {
-            id: makeId('btl', absolute),
-            authority: 'btl',
+            id: makeId(authority, absolute),
+            authority,
             title: titleText || titleFromUrl(absolute),
             url: absolute,
             sourceType: 'official',
-            topic: inferTopicFromUrl(absolute, 'btl'),
+            topic: inferTopicFromUrl(absolute, authority),
             verifiedAt: nowIsoDate(),
           })
+        } else if (titleText) {
+          const existing = map.get(absolute)
+          if (!existing.title || existing.title === 'מידע רשמי') {
+            map.set(absolute, { ...existing, title: titleText })
+          }
+        }
+
+        if (!fetched.has(absolute) && !queue.includes(absolute) && queue.length + fetched.size < limit * 2) {
+          queue.push(absolute)
         }
       })
     } catch {
-      // Best effort; continue collecting from remaining pages.
+      // Best effort crawl; continue to remaining pages.
     }
   }
 
   return dedupeByUrl([...map.values()]).slice(0, Math.max(1, limit))
 }
 
-async function fetchGovOfficialIndex(limit = 180) {
-  const map = new Map()
-  for (const pageUrl of GOV_START_PAGES) {
-    if (!map.has(pageUrl)) {
-      map.set(pageUrl, {
-        id: makeId('gov', pageUrl),
-        authority: 'gov',
-        title: titleFromUrl(pageUrl),
-        url: pageUrl,
-        sourceType: 'official',
-        topic: inferTopicFromUrl(pageUrl, 'gov'),
-        verifiedAt: nowIsoDate(),
-      })
-    }
-  }
-  for (const pageUrl of GOV_START_PAGES) {
-    try {
-      const response = await fetch(pageUrl, { headers: DEFAULT_HEADERS })
-      if (!response.ok) continue
-      const html = await response.text()
-      const $ = loadHtml(html)
-      $('a[href]').each((_idx, element) => {
-        const href = String($(element).attr('href') || '').trim()
-        const absolute = normalizeGovHref(href)
-        if (!absolute) return
-        if (!isAllowedGovPath(absolute)) return
-        const titleText = normalizeSpace($(element).text())
-        if (!govLinkLooksRelevant(titleText, absolute)) return
-        if (!map.has(absolute)) {
-          map.set(absolute, {
-            id: makeId('gov', absolute),
-            authority: 'gov',
-            title: titleText || titleFromUrl(absolute),
-            url: absolute,
-            sourceType: 'official',
-            topic: inferTopicFromUrl(absolute, 'gov'),
-            verifiedAt: nowIsoDate(),
-          })
-        }
-      })
-    } catch {
-      // Best effort; continue collecting from remaining pages.
-    }
-  }
+async function fetchBtlOfficialIndex(limit = 160) {
+  return crawlOfficialIndex({
+    startPages: [
+      ...BTL_START_PAGES,
+      'https://www.btl.gov.il/benefits/vaadotrefuiyot/Pages/default.aspx',
+      'https://www.btl.gov.il/benefits/Disability/Pages/קביעת%20אחוז%20הנכות%20הרפואית.aspx',
+      'https://www.btl.gov.il/benefits/Disability/Pages/יד%20מכוונת.aspx',
+    ],
+    normalizeHref: normalizeBtlHref,
+    isAllowedPath: isAllowedBtlPath,
+    authority: 'btl',
+    limit,
+  })
+}
 
-  return dedupeByUrl([...map.values()]).slice(0, Math.max(1, limit))
+async function fetchGovOfficialIndex(limit = 180) {
+  return crawlOfficialIndex({
+    startPages: GOV_START_PAGES,
+    normalizeHref: normalizeGovHref,
+    isAllowedPath: isAllowedGovPath,
+    isRelevantLink: govLinkLooksRelevant,
+    authority: 'gov',
+    limit,
+  })
 }
 
 function scoreItemAgainstQuery(item, query) {

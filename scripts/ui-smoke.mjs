@@ -238,6 +238,22 @@ async function run() {
       await expectVisible(page, '.premium-sidebar')
     })
 
+    await step('mobile shell stays usable without horizontal overflow', async () => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(`${frontendUrl}/?preview=1`, { waitUntil: 'domcontentloaded' })
+      await expectVisible(page, '.premium-mobile-nav')
+      const overflow = await page.evaluate(() => {
+        const doc = document.documentElement
+        return Math.max(doc.scrollWidth, document.body?.scrollWidth || 0) - doc.clientWidth
+      })
+      if (overflow > 2) {
+        throw new Error(`mobile layout overflow detected: ${overflow}px`)
+      }
+      await page.setViewportSize({ width: 1440, height: 1100 })
+      await page.goto(`${frontendUrl}/?preview=1`, { waitUntil: 'domcontentloaded' })
+      await expectVisible(page, '.premium-sidebar')
+    })
+
     await step('global quick search navigates to knowledge', async () => {
       await page.locator('input[placeholder="חפש תקנה / זכות / טופס"]').fill('ועדה רפואית')
       await clickByText(page, 'button', 'חפש')
@@ -313,7 +329,7 @@ async function run() {
 
     await step('rights page actions respond', async () => {
       await navigateSidebar(page, 'התאמה לתקנות', 'התאמה לתקנות')
-      await clickByText(page, 'button', 'רענן התאמות')
+      await expectVisible(page, '.guided-primary-summary')
       await expectVisible(page, '.rights-cards-grid')
       const supportButton = page.getByRole('button', { name: 'הוסף מסמך תומך' }).first()
       if (await supportButton.isVisible()) {

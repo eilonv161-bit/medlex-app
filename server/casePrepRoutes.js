@@ -656,6 +656,8 @@ function uniqStrings(items) {
 
 function normalizeDocumentPayload(input) {
   return {
+    userId: normalizeString(input.userId),
+    caseId: normalizeString(input.caseId),
     title: normalizeString(input.title),
     fileName: normalizeString(input.fileName),
     type: normalizeString(input.type),
@@ -668,11 +670,36 @@ function normalizeDocumentPayload(input) {
     ocrStatus: normalizeString(input.ocrStatus),
     aiStatus: normalizeString(input.aiStatus),
     analysisSummary: normalizeString(input.analysisSummary),
+    processingStatus: normalizeString(input.processingStatus),
+    documentText: normalizeString(input.documentText || input.extractedText),
+    scanMethod: normalizeString(input.scanMethod),
+    scanTextLength: normalizeNullableNumber(input.scanTextLength),
+    documentTypeConfidence: normalizeNullableNumber(input.documentTypeConfidence),
+    categoryConfidence: normalizeNullableNumber(input.categoryConfidence),
+    providerName: normalizeString(input.providerName),
+    doctorName: normalizeString(input.doctorName),
+    laterality: normalizeString(input.laterality),
+    severityLabel: normalizeString(input.severityLabel),
+    documentDateDetected: normalizeString(input.documentDateDetected),
+    medicalDomains: uniqStrings(input.medicalDomains),
+    diagnoses: uniqStrings(input.diagnoses),
+    symptoms: uniqStrings(input.symptoms),
+    objectiveFindings: uniqStrings(input.objectiveFindings),
+    functionalImpact: uniqStrings(input.functionalImpact),
+    recommendations: uniqStrings(input.recommendations),
+    documentInsights: uniqStrings(input.documentInsights),
+    doctorPrepPrompts: uniqStrings(input.doctorPrepPrompts),
+    injuryLinkHints: uniqStrings(input.injuryLinkHints),
+    classificationReasons: uniqStrings(input.classificationReasons),
     linkedTasks: toArray(input.linkedTasks),
     linkedRegulations: toArray(input.linkedRegulations),
     bodyAreas: toArray(input.bodyAreas),
     medicalFindings: toArray(input.medicalFindings),
     evidenceStrength: normalizeString(input.evidenceStrength),
+    structuredData:
+      input && typeof input.structuredData === 'object' && !Array.isArray(input.structuredData)
+        ? input.structuredData
+        : null,
     tags: toArray(input.tags)
       .map((tag) => normalizeString(tag))
       .filter(Boolean),
@@ -811,6 +838,265 @@ function inferSummaryFromText(text, fallback = '') {
   const compact = normalizeScannedText(text)
   if (!compact) return fallback
   return compact.slice(0, 600)
+}
+
+const DETAILED_BODY_AREA_RULES = [
+  { label: 'ראש', patterns: ['ראש', 'גולגולת', 'פנים'] },
+  { label: 'צוואר', patterns: ['צוואר', 'עורף'] },
+  { label: 'כתף ימין', patterns: ['כתף ימין', 'כתף ימנית'] },
+  { label: 'כתף שמאל', patterns: ['כתף שמאל', 'כתף שמאלית'] },
+  { label: 'יד ימין', patterns: ['יד ימין', 'יד ימנית', 'כף יד ימין', 'שורש כף יד ימין', 'אמה ימין', 'מרפק ימין'] },
+  { label: 'יד שמאל', patterns: ['יד שמאל', 'יד שמאלית', 'כף יד שמאל', 'שורש כף יד שמאל', 'אמה שמאל', 'מרפק שמאל'] },
+  { label: 'גב', patterns: ['גב', 'גב תחתון', 'גב עליון', 'עמוד שדרה', 'מותן'] },
+  { label: 'חזה', patterns: ['חזה', 'צלעות'] },
+  { label: 'בטן', patterns: ['בטן'] },
+  { label: 'ברך ימין', patterns: ['ברך ימין', 'ברך ימנית'] },
+  { label: 'ברך שמאל', patterns: ['ברך שמאל', 'ברך שמאלית'] },
+  { label: 'רגל ימין', patterns: ['רגל ימין', 'רגל ימנית', 'ירך ימין', 'שוק ימין', 'קרסול ימין', 'כף רגל ימין'] },
+  { label: 'רגל שמאל', patterns: ['רגל שמאל', 'רגל שמאלית', 'ירך שמאל', 'שוק שמאל', 'קרסול שמאל', 'כף רגל שמאל'] },
+]
+
+const MEDICAL_SYMPTOM_RULES = [
+  'כאב',
+  'נימול',
+  'חולשה',
+  'הגבלה',
+  'נפיחות',
+  'רגישות',
+  'הקרנה',
+  'רדימות',
+  'שריפה',
+  'ירידה תחושתית',
+  'קושי בהליכה',
+  'קושי באחיזה',
+  'הפרעת שינה',
+]
+
+const FUNCTIONAL_IMPACT_TOKENS = [
+  'תפקוד',
+  'הליכה',
+  'עמידה',
+  'ישיבה',
+  'אחיזה',
+  'הרמה',
+  'שינה',
+  'נהיגה',
+  'עבודה',
+  'לבוש',
+  'מדרגות',
+  'ישיבה ממושכת',
+]
+
+const OBJECTIVE_FINDING_TOKENS = [
+  'טווח תנועה',
+  'רפלקס',
+  'תחושה',
+  'כוח',
+  'רגישות',
+  'דלדול',
+  'emg',
+  'mri',
+  'ct',
+  'בלט דיסק',
+  'הגבלה בתנועה',
+  'כאב במישוש',
+  'חוסר יציבות',
+]
+
+const PROVIDER_HINTS = [
+  'קופת חולים כללית',
+  'קופת חולים מכבי',
+  'קופת חולים מאוחדת',
+  'קופת חולים לאומית',
+  'בית חולים שיבא',
+  'תל השומר',
+  'איכילוב',
+  'רמב"ם',
+  'אסף הרופא',
+  'בלינסון',
+  'הדסה',
+  'סורוקה',
+]
+
+function splitTextSegments(text = '') {
+  return uniqStrings(
+    String(text || '')
+      .split(/[\n•]+|(?<=[.!?])\s+/u)
+      .map((item) => normalizeString(item))
+      .filter((item) => item.length >= 4),
+  )
+}
+
+function findMatchingSegments(text = '', patterns = [], limit = 4) {
+  const normalizedPatterns = uniqStrings(patterns).map((pattern) => pattern.toLowerCase())
+  return splitTextSegments(text)
+    .filter((segment) => normalizedPatterns.some((pattern) => segment.toLowerCase().includes(pattern)))
+    .slice(0, limit)
+}
+
+function detectDetailedBodyAreas(text = '') {
+  const haystack = normalizeString(text).toLowerCase()
+  return DETAILED_BODY_AREA_RULES.filter((rule) =>
+    rule.patterns.some((pattern) => haystack.includes(String(pattern).toLowerCase())),
+  ).map((rule) => rule.label)
+}
+
+function inferMedicalDomainsFromText(text = '') {
+  const haystack = normalizeString(text)
+  return CATEGORY_RULES.filter((rule) => rule.triggers.some((trigger) => haystack.includes(trigger))).map((rule) => rule.label)
+}
+
+function inferLateralityFromText(text = '', bodyAreas = []) {
+  const haystack = normalizeString(text).toLowerCase()
+  if (bodyAreas.some((item) => item.includes('ימין')) || /ימין|ימנית|right/.test(haystack)) return 'ימין'
+  if (bodyAreas.some((item) => item.includes('שמאל')) || /שמאל|שמאלית|left/.test(haystack)) return 'שמאל'
+  if (/דו.?צדדי|bilateral|שני הצדדים/.test(haystack)) return 'דו צדדי'
+  return ''
+}
+
+function inferSeverityLabelFromText(text = '') {
+  const haystack = normalizeString(text).toLowerCase()
+  if (/קשה|חמור|משמעותי|severe/.test(haystack)) return 'גבוהה'
+  if (/בינוני|moderate/.test(haystack)) return 'בינונית'
+  if (/קל|mild/.test(haystack)) return 'קלה'
+  return ''
+}
+
+function inferDoctorNameFromText(text = '') {
+  const match = String(text || '').match(/(?:ד"ר|דר׳|דר')\s+([\p{L}][\p{L}\-']+(?:\s+[\p{L}][\p{L}\-']+){0,2})/u)
+  return normalizeString(match?.[1])
+}
+
+function inferProviderNameFromText(text = '') {
+  const haystack = normalizeString(text)
+  const matched = PROVIDER_HINTS.find((provider) => haystack.includes(provider))
+  return matched || inferSourceFromText(text)
+}
+
+function extractDiagnosisSegments(text = '') {
+  const explicit = findMatchingSegments(text, ['אבחנה', 'התרשמות', 'סיכום', 'impression', 'diagnosis'], 4)
+  if (explicit.length > 0) return explicit
+  return splitTextSegments(text)
+    .filter((segment) => /(תסמונת|פגיעה|קרע|בלט|פריצ|נוירופת|רדיקולופת|דיכאון|חרדה|ptsd|צלקת|שבר|הגבלה)/i.test(segment))
+    .slice(0, 4)
+}
+
+function extractSymptomsFromText(text = '') {
+  const haystack = normalizeString(text).toLowerCase()
+  return MEDICAL_SYMPTOM_RULES.filter((token) => haystack.includes(token.toLowerCase()))
+}
+
+function extractObjectiveFindingsFromText(text = '') {
+  const segments = [
+    ...findMatchingSegments(text, OBJECTIVE_FINDING_TOKENS, 5),
+    ...splitTextSegments(text).filter((segment) => /\b\d\/5\b|מעלות|deg|cm\b/i.test(segment)).slice(0, 3),
+  ]
+  return uniqStrings(segments).slice(0, 6)
+}
+
+function extractFunctionalImpactFromText(text = '') {
+  const segments = [
+    ...findMatchingSegments(text, FUNCTIONAL_IMPACT_TOKENS, 5),
+    ...splitTextSegments(text).filter((segment) => /(קושי|מוגבל|לא מסוגל|נמנע|פוגע ב)/i.test(segment)).slice(0, 3),
+  ]
+  return uniqStrings(segments).slice(0, 6)
+}
+
+function buildDoctorPrepPrompts({ bodyAreas = [], objectiveFindings = [], functionalImpact = [], missingEvidence = [], recommendations = [] }) {
+  const prompts = []
+  if (bodyAreas.length > 0) {
+    prompts.push(`בקש/י מהרופא לכתוב במפורש את האיבר: ${bodyAreas.slice(0, 2).join(' / ')}.`)
+  }
+  if (objectiveFindings.length > 0) {
+    prompts.push(`בקש/י להדגיש ממצא אובייקטיבי כמו: ${objectiveFindings[0]}.`)
+  }
+  if (functionalImpact.length > 0) {
+    prompts.push(`בקש/י לתאר איך זה פוגע ביום־יום: ${functionalImpact[0]}.`)
+  }
+  if (missingEvidence.length > 0) {
+    prompts.push(`חסר כרגע בתיק: ${missingEvidence[0]}.`)
+  }
+  return uniqStrings([...prompts, ...recommendations]).slice(0, 4)
+}
+
+function buildStructuredDocumentProfile({ rawText = '', suggested = {}, ai = null, guidance = null }) {
+  const text = normalizeScannedText(
+    [
+      suggested.title,
+      suggested.category,
+      suggested.specialty,
+      suggested.summaryText,
+      suggested.findings,
+      rawText,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+  )
+
+  const bodyAreas = uniqStrings([
+    ...detectDetailedBodyAreas(text),
+    ...detectDetailedBodyAreas(`${suggested.title || ''} ${suggested.findings || ''}`),
+  ])
+  const diagnoses = extractDiagnosisSegments(text)
+  const symptoms = extractSymptomsFromText(text)
+  const objectiveFindings = extractObjectiveFindingsFromText(text)
+  const functionalImpact = extractFunctionalImpactFromText(text)
+  const medicalDomains = uniqStrings([
+    ...inferMedicalDomainsFromText(text),
+    normalizeString(suggested.specialty),
+    normalizeString(ai?.category),
+  ]).filter(Boolean)
+  const missingEvidence = uniqStrings(toArray(guidance?.missingEvidence))
+  const recommendations = uniqStrings(toArray(guidance?.recommendations))
+  const laterality = inferLateralityFromText(text, bodyAreas)
+  const severityLabel = inferSeverityLabelFromText(text)
+  const providerName = inferProviderNameFromText(text)
+  const doctorName = inferDoctorNameFromText(text)
+  const evidenceAnchors = uniqStrings([
+    ...diagnoses,
+    ...objectiveFindings,
+    ...functionalImpact,
+  ]).slice(0, 5)
+  const documentInsights = uniqStrings([
+    ...diagnoses,
+    ...symptoms,
+    ...objectiveFindings,
+    ...functionalImpact,
+  ]).slice(0, 8)
+  const classificationReasons = uniqStrings([
+    normalizeString(suggested.category && `זוהה תחום רפואי: ${suggested.category}`),
+    normalizeString(suggested.source && `זוהה מקור רפואי: ${suggested.source}`),
+    normalizeString(bodyAreas[0] && `זוהה איבר מרכזי: ${bodyAreas[0]}`),
+    normalizeString(laterality && `זוהה צד: ${laterality}`),
+  ]).filter(Boolean)
+
+  return {
+    bodyAreas,
+    diagnoses,
+    symptoms,
+    objectiveFindings,
+    functionalImpact,
+    medicalDomains,
+    laterality,
+    severityLabel,
+    providerName,
+    doctorName,
+    missingEvidence,
+    recommendations,
+    evidenceAnchors,
+    documentInsights,
+    doctorPrepPrompts: buildDoctorPrepPrompts({
+      bodyAreas,
+      objectiveFindings,
+      functionalImpact,
+      missingEvidence,
+      recommendations,
+    }),
+    classificationConfidence: Number(ai?.confidence || 0),
+    categoryConfidence: Number(ai?.confidence || 0),
+    extractedTextLength: text.length,
+    classificationReasons,
+  }
 }
 
 function hasEnoughExtractedText(text) {
@@ -1126,12 +1412,21 @@ async function buildDocumentAutofill(payload, file) {
     },
   }))
 
+  const structuredData = buildStructuredDocumentProfile({
+    rawText,
+    suggested,
+    ai,
+    guidance,
+  })
+
   return {
     ai,
     suggested,
     guidance,
+    structuredData,
     officialKnowledge,
     autoFilledFields,
+    rawText: normalizeScannedText(rawText),
     scan: {
       method: extracted?.method || 'none',
       textLength: normalizeScannedText(rawText).length,
@@ -1168,6 +1463,8 @@ async function persistOfficialKnowledgeTasks(req, suggestedTasks = []) {
         regulationHint: task.linkedRegulation,
         sourceCategory: 'knowledge_official',
         notes: task.sourceReference ? `מקור רשמי: ${task.sourceReference}` : '',
+        sourceReferenceId: task.sourceReference || task.linkedRegulation || `official-${normalizeString(task.title)}`,
+        createdByRuleId: 'rule_official_source_requirement',
         origin: 'system',
       })
       createdTasks.push(created)
@@ -1186,14 +1483,20 @@ async function persistOfficialKnowledgeTasks(req, suggestedTasks = []) {
         status: 'waiting_for_data',
         priority: task.urgency,
         sourceType: 'missing_evidence_rule',
+        sourceReferenceId: task.sourceReference || task.linkedRegulation || `official-${normalizeString(task.title)}`,
+        sourceReferenceIds: uniqStrings([task.sourceReference, task.linkedRegulation]),
         taskType: 'official_requirement',
         origin: 'system',
         relatedBodyPart: '',
+        relatedRegulationId: task.linkedRegulation || '',
         regulationHint: task.linkedRegulation,
         sourceCategory: 'knowledge_official',
         dueDate: '',
         linkedEventId: '',
         notes: task.sourceReference ? `מקור רשמי: ${task.sourceReference}` : '',
+        createdByRuleId: 'rule_official_source_requirement',
+        autoClosable: true,
+        resolutionConditionSummary: 'המשימה תיסגר כאשר יתווסף ביסוס מתאים או שהמקור הרשמי כבר לא יצביע על חוסר.',
         createdAt: nowIso(),
         updatedAt: nowIso(),
       }
@@ -2058,17 +2361,29 @@ function splitDocumentInsights(text = '') {
 function extractMedicalFindingsForDocument(document = {}) {
   const fromFindings = splitDocumentInsights(document.findings)
   const fromSummary = splitDocumentInsights(document.summaryText)
+  const structured = document.structuredData && typeof document.structuredData === 'object' ? document.structuredData : {}
   const fromTags = toArray(document.tags)
     .map((tag) => normalizeString(tag))
     .filter((tag) => tag && !tag.startsWith('type:') && !tag.startsWith('folder:'))
-  return uniqStrings([...fromFindings, ...fromSummary, ...fromTags]).slice(0, 6)
+  return uniqStrings([
+    ...fromFindings,
+    ...fromSummary,
+    ...fromTags,
+    ...toArray(structured.diagnoses),
+    ...toArray(structured.objectiveFindings),
+    ...toArray(structured.symptoms),
+  ]).slice(0, 8)
 }
 
 function detectBodyAreasForDocument(document = {}) {
+  const structured = document.structuredData && typeof document.structuredData === 'object' ? document.structuredData : {}
   const haystack = `${document.title || ''} ${document.category || ''} ${document.specialty || ''} ${document.summaryText || ''} ${document.findings || ''}`.toLowerCase()
-  return DOCUMENT_BODY_AREA_RULES.filter((rule) => rule.tokens.some((token) => haystack.includes(String(token).toLowerCase()))).map(
-    (rule) => rule.label,
-  )
+  return uniqStrings([
+    ...toArray(structured.bodyAreas),
+    ...DOCUMENT_BODY_AREA_RULES.filter((rule) => rule.tokens.some((token) => haystack.includes(String(token).toLowerCase()))).map(
+      (rule) => rule.label,
+    ),
+  ])
 }
 
 function normalizeOcrStatus(document = {}) {
@@ -2094,6 +2409,10 @@ function normalizeAiStatus(document = {}) {
 }
 
 function deriveDocumentStatusPresentation(document = {}) {
+  const processing = normalizeString(document.processingStatus).toLowerCase()
+  if (processing.includes('review')) {
+    return { key: 'requires_review', label: 'דורש בדיקה' }
+  }
   const ocrStatus = normalizeOcrStatus(document)
   const aiStatus = normalizeAiStatus(document)
   if (ocrStatus === 'failed' || aiStatus === 'failed') {
@@ -2165,6 +2484,59 @@ function buildDocumentsForClient(db) {
       )
       .map((task) => serializeTaskForClient(task))
     const analysis = analyses.get(documentId) || null
+    const fallbackStructured = buildStructuredDocumentProfile({
+      rawText: normalizeString(document.documentText || document.extractedText),
+      suggested: {
+        title: normalizeString(document.title),
+        category: normalizeString(document.category),
+        specialty: normalizeString(document.specialty),
+        summaryText: normalizeString(document.summaryText),
+        findings: normalizeString(document.findings),
+        source: normalizeString(document.source),
+      },
+      ai: {
+        confidence: Number(document.documentTypeConfidence || document.categoryConfidence || 0),
+        category: normalizeString(document.category),
+      },
+      guidance: {
+        missingEvidence: toArray(document.structuredData?.missingEvidence),
+        recommendations: toArray(document.structuredData?.recommendations),
+      },
+    })
+    const structuredData =
+      document.structuredData && typeof document.structuredData === 'object'
+        ? {
+            ...fallbackStructured,
+            ...document.structuredData,
+            bodyAreas: uniqStrings([...toArray(fallbackStructured.bodyAreas), ...toArray(document.structuredData.bodyAreas)]),
+            diagnoses: uniqStrings([...toArray(fallbackStructured.diagnoses), ...toArray(document.structuredData.diagnoses)]),
+            symptoms: uniqStrings([...toArray(fallbackStructured.symptoms), ...toArray(document.structuredData.symptoms)]),
+            objectiveFindings: uniqStrings([
+              ...toArray(fallbackStructured.objectiveFindings),
+              ...toArray(document.structuredData.objectiveFindings),
+            ]),
+            functionalImpact: uniqStrings([
+              ...toArray(fallbackStructured.functionalImpact),
+              ...toArray(document.structuredData.functionalImpact),
+            ]),
+            doctorPrepPrompts: uniqStrings([
+              ...toArray(fallbackStructured.doctorPrepPrompts),
+              ...toArray(document.structuredData.doctorPrepPrompts),
+            ]),
+            missingEvidence: uniqStrings([
+              ...toArray(fallbackStructured.missingEvidence),
+              ...toArray(document.structuredData.missingEvidence),
+            ]),
+            recommendations: uniqStrings([
+              ...toArray(fallbackStructured.recommendations),
+              ...toArray(document.structuredData.recommendations),
+            ]),
+            documentInsights: uniqStrings([
+              ...toArray(fallbackStructured.documentInsights),
+              ...toArray(document.structuredData.documentInsights),
+            ]),
+          }
+        : fallbackStructured
     const medicalFindings = uniqStrings([
       ...toArray(document.medicalFindings),
       ...extractMedicalFindingsForDocument(document),
@@ -2172,6 +2544,7 @@ function buildDocumentsForClient(db) {
     const detectedBodyAreas = uniqStrings([
       ...toArray(document.bodyAreas),
       ...detectBodyAreasForDocument(document),
+      ...toArray(structuredData.bodyAreas),
     ]).slice(0, 6)
     const evidenceStrength =
       normalizeString(document.evidenceStrength) ||
@@ -2210,6 +2583,39 @@ function buildDocumentsForClient(db) {
       analysisId: analysis?.id || '',
       evidenceText: normalizeString(analysis?.evidenceText),
       hasFunctionalDescription: Boolean(analysis?.hasFunctionalDescription),
+      documentText: normalizeString(document.documentText || document.extractedText),
+      documentTypeConfidence:
+        Number(document.documentTypeConfidence || structuredData.classificationConfidence || 0) || null,
+      categoryConfidence: Number(document.categoryConfidence || structuredData.categoryConfidence || 0) || null,
+      providerName: normalizeString(document.providerName || structuredData.providerName),
+      doctorName: normalizeString(document.doctorName || structuredData.doctorName),
+      laterality: normalizeString(document.laterality || structuredData.laterality),
+      severityLabel: normalizeString(document.severityLabel || structuredData.severityLabel),
+      medicalDomains: uniqStrings([...toArray(document.medicalDomains), ...toArray(structuredData.medicalDomains)]),
+      diagnoses: uniqStrings([...toArray(document.diagnoses), ...toArray(structuredData.diagnoses)]),
+      symptoms: uniqStrings([...toArray(document.symptoms), ...toArray(structuredData.symptoms)]),
+      objectiveFindings: uniqStrings([
+        ...toArray(document.objectiveFindings),
+        ...toArray(structuredData.objectiveFindings),
+      ]),
+      functionalImpact: uniqStrings([
+        ...toArray(document.functionalImpact),
+        ...toArray(structuredData.functionalImpact),
+      ]),
+      recommendations: uniqStrings([
+        ...toArray(document.recommendations),
+        ...toArray(structuredData.recommendations),
+      ]),
+      doctorPrepPrompts: uniqStrings([
+        ...toArray(document.doctorPrepPrompts),
+        ...toArray(structuredData.doctorPrepPrompts),
+      ]),
+      missingEvidence: uniqStrings([
+        ...toArray(document.missingEvidence),
+        ...toArray(structuredData.missingEvidence),
+        ...linkedRegulations.flatMap((item) => toArray(item.missingItems)),
+      ]),
+      structuredData,
       statusKey: status.key,
       statusLabel: status.label,
       sourceTransparency: 'מקור: מסמך שהועלה',
@@ -2973,7 +3379,8 @@ function getCommitteeDocumentBank(db) {
   return buildDocumentsForClient(db)
 }
 
-function getPrimaryBodyAreaLabel(entry = {}) {
+function getPrimaryBodyAreaLabel(entry = null) {
+  if (!entry || typeof entry !== 'object') return ''
   return normalizeString(entry.bodyPart || entry.relatedBodyPart || entry.area || '')
 }
 
@@ -4339,6 +4746,142 @@ function inferEvidenceState(topHit, matchType = 'possible') {
   return 'possible'
 }
 
+function takeLeadingSentence(text = '', maxLength = 220) {
+  const normalized = normalizeString(text)
+  if (!normalized) return ''
+  const sentence = normalized.split(/(?<=[.!?。]|[.!?]\s|[.]\s|[。])/).find((part) => normalizeString(part)) || normalized
+  if (sentence.length <= maxLength) return sentence
+  return `${sentence.slice(0, Math.max(0, maxLength - 1)).trim()}…`
+}
+
+function buildSimpleOfficialAnswer({
+  topHit = null,
+  question = '',
+  summary = '',
+  claimTrackLabel = '',
+  sourceLabel = '',
+  language = 'he',
+} = {}) {
+  const normalizedLanguage = normalizeResponseLanguage(language)
+  if (summary) return takeLeadingSentence(summary, normalizedLanguage === 'en' ? 260 : 220)
+  if (topHit) {
+    return normalizedLanguage === 'en'
+      ? `An official source relevant to "${question}" was found for the ${claimTrackLabel || 'active'} track.`
+      : `מצאתי מקור רשמי רלוונטי לשאלה "${question}" במסלול ${claimTrackLabel || 'הפעיל'}.`
+  }
+  return normalizedLanguage === 'en'
+    ? `No direct official answer was found yet. MEDLEX will show the closest official sources and what to check next.`
+    : 'לא נמצאה כרגע תשובה רשמית ישירה. MEDLEX יציג את המקורות הרשמיים הקרובים ביותר ומה כדאי לבדוק עכשיו.'
+}
+
+function buildKnowledgeMissingList({
+  topHit = null,
+  firstRegulationHit = null,
+  question = '',
+  language = 'he',
+} = {}) {
+  const normalizedLanguage = normalizeResponseLanguage(language)
+  const explicitMissing = uniqStrings([
+    ...toArray(topHit?.requiredDocuments),
+    ...toArray(firstRegulationHit?.requiredDocuments),
+    ...toArray(topHit?.missingItems),
+    ...toArray(firstRegulationHit?.missingItems),
+  ]).slice(0, 6)
+
+  if (explicitMissing.length > 0) {
+    return explicitMissing
+  }
+
+  const text = normalizeString(`${topHit?.summary || ''} ${topHit?.snippet || ''} ${firstRegulationHit?.summary || ''}`).toLowerCase()
+  const inferredMissing = []
+
+  if (/ועדה|committee/.test(normalizeString(question).toLowerCase())) {
+    inferredMissing.push(
+      normalizedLanguage === 'en'
+        ? 'Check whether a current medical summary is required before the committee'
+        : 'בדוק אם נדרש סיכום רפואי עדכני לפני הוועדה',
+    )
+  }
+  if (/טופס|form|application/.test(text)) {
+    inferredMissing.push(
+      normalizedLanguage === 'en'
+        ? 'Check whether there is a required official form'
+        : 'בדוק אם חסר טופס רשמי נדרש',
+    )
+  }
+  if (/בדיקה|mri|ct|emg|report|סיכום|אישור/.test(text)) {
+    inferredMissing.push(
+      normalizedLanguage === 'en'
+        ? 'Check whether an updated test or supporting medical report is required'
+        : 'בדוק אם חסרה בדיקה עדכנית או חוות דעת רפואית תומכת',
+    )
+  }
+
+  return uniqStrings(inferredMissing).slice(0, 4)
+}
+
+function buildKnowledgeNextStepList({
+  topHit = null,
+  officialHits = [],
+  question = '',
+  language = 'he',
+} = {}) {
+  const normalizedLanguage = normalizeResponseLanguage(language)
+  return uniqStrings([
+    topHit?.url
+      ? normalizedLanguage === 'en'
+        ? 'Open the official source and read the full eligibility conditions'
+        : 'פתח את המקור הרשמי ובדוק את תנאי הזכאות המלאים'
+      : '',
+    officialHits.length > 1
+      ? normalizedLanguage === 'en'
+        ? 'Compare the first two official sources to avoid missing conditions or exceptions'
+        : 'עבר גם על שני המקורות הרשמיים הראשונים כדי לא לפספס תנאים או חריגים'
+      : '',
+    /ועדה|committee/i.test(question)
+      ? normalizedLanguage === 'en'
+        ? 'Check what documents and committee type are relevant to your case'
+        : 'בדוק אילו מסמכים וסוג ועדה רלוונטיים למקרה שלך'
+      : '',
+    /רכב|ניידות|vehicle|mobility/i.test(question)
+      ? normalizedLanguage === 'en'
+        ? 'Check whether the issue is mobility, vehicle adaptation, driving accessories, or a parking badge'
+        : 'בדוק אם מדובר בניידות, התאמת רכב, אביזרי נהיגה או תג חניה'
+      : '',
+    !topHit
+      ? normalizedLanguage === 'en'
+        ? 'Refine the question with a body area, document, test, form, or committee type'
+        : 'דייק את השאלה עם איבר, מסמך, בדיקה, טופס או סוג ועדה'
+      : '',
+  ]).slice(0, 4)
+}
+
+function buildKnowledgeDoctorQuestions({
+  question = '',
+  topHit = null,
+  language = 'he',
+} = {}) {
+  const normalizedLanguage = normalizeResponseLanguage(language)
+  const text = normalizeString(`${question} ${topHit?.summary || ''} ${topHit?.topic || ''}`).toLowerCase()
+  return uniqStrings([
+    /ועדה|committee/.test(text)
+      ? normalizedLanguage === 'en'
+        ? 'Can you write clearly how the condition limits daily functioning?'
+        : 'האם אפשר לנסח בצורה ברורה איך הפגיעה מגבילה תפקוד יומיומי?'
+      : '',
+    /כאב|pain|נימול|חולשה|movement|תנועה/.test(text)
+      ? normalizedLanguage === 'en'
+        ? 'Can you document severity, frequency, and objective findings?'
+        : 'האם אפשר לציין חומרה, תדירות וממצאים אובייקטיביים?'
+      : '',
+    /בדיקה|mri|ct|emg|hearing|vision|report/.test(text)
+      ? normalizedLanguage === 'en'
+        ? 'Is an updated test or specialist opinion needed now?'
+        : 'האם נדרשת עכשיו בדיקה עדכנית או חוות דעת מומחה?'
+      : '',
+  ]).slice(0, 4)
+}
+
 function buildStructuredKnowledgeResponse({
   question = '',
   claimTrack = 'not_started',
@@ -4364,15 +4907,14 @@ function buildStructuredKnowledgeResponse({
   const title = topHit?.title || (normalizedLanguage === 'en' ? `Official information for "${question}"` : `מידע רשמי עבור "${question}"`)
   const matchType = detectOfficialMatchType(question, officialHits, Number(confidence?.score || 0))
   const evidenceState = inferEvidenceState(topHit, matchType)
-  const plainAnswer =
-    summary ||
-    (topHit
-      ? normalizedLanguage === 'en'
-        ? `An official source relevant to "${title}" was found for the ${context?.claimTrackLabel || mapClaimTrackLabel(claimTrack)} track.`
-        : `נמצא מקור רשמי רלוונטי בנושא "${title}" במסלול ${context?.claimTrackLabel || mapClaimTrackLabel(claimTrack)}.`
-      : normalizedLanguage === 'en'
-        ? `No exact answer was found yet, so MEDLEX returned the closest official information for "${question}".`
-        : `לא נמצאה תשובה ישירה, אבל המערכת מחפשת את המידע הרשמי הקרוב ביותר לשאלה "${question}".`)
+  const plainAnswer = buildSimpleOfficialAnswer({
+    topHit,
+    question,
+    summary,
+    claimTrackLabel: context?.claimTrackLabel || mapClaimTrackLabel(claimTrack),
+    sourceLabel,
+    language: normalizedLanguage,
+  })
   const whatItMeans = topHit
     ? normalizedLanguage === 'en'
       ? `The identified information comes from ${sourceLabel} and helps clarify which conditions, documents, or official steps matter for the active track.`
@@ -4401,22 +4943,28 @@ function buildStructuredKnowledgeResponse({
     /ועדה|committee/i.test(question) ? (normalizedLanguage === 'en' ? 'Check whether this is a medical committee, appeals committee, or mobility committee' : 'בדוק אם מדובר בוועדה רפואית, ועדת ערר או ועדת ניידות') : '',
     /רכב|ניידות|vehicle|mobility/i.test(question) ? (normalizedLanguage === 'en' ? 'Check whether this is about mobility, vehicle adaptation, driving accessories, or a parking badge' : 'בדוק אם מדובר בניידות, התאמת רכב, אביזרי נהיגה או תג חניה') : '',
   ]).slice(0, 4)
-  const requiredDocuments = uniqStrings(
-    toArray(topHit?.requiredDocuments)
-      .concat(toArray(firstRegulationHit?.requiredDocuments))
-      .concat(summary ? [summary] : [])
-      .filter((item) => /(מסמך|טופס|אישור|בדיקה|סיכום|report|form|certificate)/i.test(String(item || ''))),
-  ).slice(0, 6)
+  const requiredDocuments = buildKnowledgeMissingList({
+    topHit,
+    firstRegulationHit,
+    question,
+    language: normalizedLanguage,
+  })
   const whatIsMissing = requiredDocuments[0]
     ? requiredDocuments[0]
     : normalizedLanguage === 'en'
       ? 'No single missing supporting item was identified in the official source. Review the conditions and linked documents.'
       : 'לא זוהה חסר חד-משמעי במקור הרשמי. כדאי לעבור על התנאים והמסמכים המקושרים.'
-  const nextSteps = uniqStrings([
-    topHit?.url ? (normalizedLanguage === 'en' ? 'Open the official source and review the full conditions' : 'פתח את המקור הרשמי ובדוק את התנאים המלאים') : '',
-    officialHits.length > 1 ? (normalizedLanguage === 'en' ? 'Review the next two official sources as well to compare conditions and exceptions' : 'עבור גם על שני המקורות הרשמיים הבאים כדי להשוות תנאים וחריגים') : '',
-    !topHit ? (normalizedLanguage === 'en' ? 'Refine the question with a body area, document type, form, or committee type' : 'דייק את השאלה עם איבר, סוג מסמך או סוג ועדה') : '',
-  ]).slice(0, 4)
+  const nextSteps = buildKnowledgeNextStepList({
+    topHit,
+    officialHits,
+    question,
+    language: normalizedLanguage,
+  })
+  const doctorQuestions = buildKnowledgeDoctorQuestions({
+    question,
+    topHit,
+    language: normalizedLanguage,
+  })
   const relatedTopics = uniqStrings([
     ...toArray(context?.bodyAreas || []),
     ...toArray(context?.documentDomains || []),
@@ -4433,6 +4981,7 @@ function buildStructuredKnowledgeResponse({
     eligibility_checks: eligibilityChecks,
     required_documents: requiredDocuments,
     next_steps: nextSteps,
+    doctor_questions: doctorQuestions,
     related_topics: relatedTopics,
     confidence_score: Number(confidence?.score || 0),
     official_source: topHit?.url || firstRegulationHit?.url || '/api/regulations/local/html',
@@ -5748,9 +6297,9 @@ router.post('/knowledge/ask', async (req, res) => {
   })
 
   const lines = []
-  lines.push(`מענה למסלול ${mapClaimTrackLabel(claimTrack)}:`)
-  lines.push(`סטטוס תיק: ${userContext.processStageLabel}.`)
-  lines.push('מדיניות מקור: מקורות רשמיים של המסלול בלבד (אגף השיקום או ביטוח לאומי).')
+  lines.push(`מענה רשמי למסלול ${mapClaimTrackLabel(claimTrack)}:`)
+  lines.push(`שלב בתיק: ${userContext.processStageLabel}.`)
+  lines.push('מדיניות מקור: מקורות רשמיים בלבד של אגף השיקום, ביטוח לאומי ומקורות ממשלתיים פתוחים רלוונטיים.')
 
   if (!strictOfficial && rightsHints.length > 0) {
     const rightsText = rightsHints.map((item) => item.title).join(' | ')
@@ -5761,11 +6310,8 @@ router.post('/knowledge/ask', async (req, res) => {
     lines.push(`שאלות נפוצות רלוונטיות: ${faqHints.map((item) => item.question).join(' | ')}`)
   }
 
-  if (officialHits.length > 0) {
-    lines.push('מקורות רשמיים תומכים זמינים בהמשך, עם קישור ישיר לכל מקור.')
-  } else {
-    lines.push('לא זוהתה תשובה ישירה, אבל מצאתי את המידע הרשמי הקרוב ביותר לשאלה בניסוח הנוכחי.')
-  }
+  if (officialHits.length > 0) lines.push('נמצאו מקורות רשמיים תומכים, עם קישור ישיר לכל מקור.')
+  else lines.push('לא נמצאה תשובה רשמית ישירה, לכן מוצגים המקורות הרשמיים הקרובים ביותר לשאלה בניסוח הנוכחי.')
   lines.push(
     ...buildIntentSpecificOfficialSummary({
       question,
@@ -5779,7 +6325,7 @@ router.post('/knowledge/ask', async (req, res) => {
     lines.push('כדי לדייק עוד יותר, כדאי לציין איבר, בדיקה, סוג ועדה או סוג טופס. בינתיים מוצגים המקורות הרשמיים הקרובים ביותר שנמצאו.')
   }
 
-  lines.push('הערה: המענה מידע תפעולי בלבד ואינו תחליף לייעוץ רפואי/משפטי.')
+  lines.push('הערה: זהו מענה מידע רשמי מונגש. הוא לא מחליף ייעוץ רפואי, משפטי או בדיקה פרטנית של התיק.')
 
   const baseSources = [
     ...officialHits.map((item) => ({
@@ -5861,6 +6407,7 @@ router.post('/knowledge/ask', async (req, res) => {
     eligibility_checks: structured.eligibility_checks,
     required_documents: structured.required_documents,
     next_steps: structured.next_steps,
+    doctor_questions: structured.doctor_questions,
     related_topics: structured.related_topics,
     confidence_score: structured.confidence_score,
     official_source: structured.official_source,
@@ -5901,8 +6448,26 @@ router.post('/documents', async (req, res) => {
     return res.status(400).json({ error: 'title is required' })
   }
   const ai = aiClassifyDocument(payload, null)
+  const structuredData = buildStructuredDocumentProfile({
+    rawText: normalizeString(payload.documentText || payload.summaryText || payload.findings),
+    suggested: {
+      title: payload.title,
+      category: payload.category || ai.category,
+      specialty: payload.specialty || ai.specialty,
+      summaryText: payload.summaryText,
+      findings: payload.findings,
+      source: payload.source,
+    },
+    ai,
+    guidance: {
+      missingEvidence: [],
+      recommendations: payload.recommendations || [],
+    },
+  })
   const enrichedPayload = {
     ...payload,
+    userId: payload.userId || getCasePrepOwnerUserId(req),
+    caseId: payload.caseId || 'default-case',
     fileName: payload.fileName || payload.title,
     type: ai.documentType,
     category: payload.category || ai.category,
@@ -5911,11 +6476,32 @@ router.post('/documents', async (req, res) => {
     analysisSummary: payload.analysisSummary || payload.summaryText || ai.aiSummary,
     ocrStatus: payload.ocrStatus || 'completed',
     aiStatus: payload.aiStatus || 'completed',
-    bodyAreas: payload.bodyAreas || [],
-    medicalFindings: payload.medicalFindings || [],
+    bodyAreas: uniqStrings([...toArray(payload.bodyAreas), ...toArray(structuredData.bodyAreas)]),
+    medicalFindings: uniqStrings([
+      ...toArray(payload.medicalFindings),
+      ...toArray(structuredData.diagnoses),
+      ...toArray(structuredData.objectiveFindings),
+    ]).slice(0, 6),
     evidenceStrength: payload.evidenceStrength || 'medium',
     tags: ai.aiTags,
-    processingStatus: 'ai_classified',
+    processingStatus: payload.processingStatus || 'analyzed',
+    documentText: payload.documentText || '',
+    scanMethod: payload.scanMethod || 'manual',
+    scanTextLength: payload.scanTextLength ?? normalizeString(payload.documentText).length,
+    documentTypeConfidence: payload.documentTypeConfidence ?? ai.confidence,
+    categoryConfidence: payload.categoryConfidence ?? ai.confidence,
+    providerName: payload.providerName || structuredData.providerName,
+    doctorName: payload.doctorName || structuredData.doctorName,
+    laterality: payload.laterality || structuredData.laterality,
+    severityLabel: payload.severityLabel || structuredData.severityLabel,
+    medicalDomains: uniqStrings([...toArray(payload.medicalDomains), ...toArray(structuredData.medicalDomains)]),
+    diagnoses: uniqStrings([...toArray(payload.diagnoses), ...toArray(structuredData.diagnoses)]),
+    symptoms: uniqStrings([...toArray(payload.symptoms), ...toArray(structuredData.symptoms)]),
+    objectiveFindings: uniqStrings([...toArray(payload.objectiveFindings), ...toArray(structuredData.objectiveFindings)]),
+    functionalImpact: uniqStrings([...toArray(payload.functionalImpact), ...toArray(structuredData.functionalImpact)]),
+    recommendations: uniqStrings([...toArray(payload.recommendations), ...toArray(structuredData.recommendations)]),
+    doctorPrepPrompts: uniqStrings([...toArray(payload.doctorPrepPrompts), ...toArray(structuredData.doctorPrepPrompts)]),
+    structuredData,
   }
   if (isCasePrepSupabaseEnabled()) {
     const created = await createDocumentSupabase(req, enrichedPayload, null)
@@ -6006,7 +6592,7 @@ router.patch('/documents/:id', async (req, res) => {
   const db = await mutateComputedCasePrepState(req, 'document_analysis_completed', (draft) => {
     draft.documents = toArray(draft.documents).map((document) => {
       if (document.id !== id) return document
-      updatedDocument = {
+      const mergedDocument = {
         ...document,
         ...payload,
         title: payload.title || document.title,
@@ -6016,7 +6602,75 @@ router.patch('/documents/:id', async (req, res) => {
         source: payload.source || document.source,
         summaryText: payload.summaryText || document.summaryText,
         findings: payload.findings || document.findings,
+        documentText: payload.documentText || document.documentText || '',
+      }
+      const rebuiltStructured = buildStructuredDocumentProfile({
+        rawText: normalizeString(mergedDocument.documentText),
+        suggested: {
+          title: mergedDocument.title,
+          category: mergedDocument.category,
+          specialty: mergedDocument.specialty,
+          summaryText: mergedDocument.summaryText,
+          findings: mergedDocument.findings,
+          source: mergedDocument.source,
+        },
+        ai: {
+          confidence: Number(payload.documentTypeConfidence || document.documentTypeConfidence || payload.categoryConfidence || document.categoryConfidence || 0),
+          category: mergedDocument.category,
+        },
+        guidance: {
+          missingEvidence: toArray(payload.missingEvidence || document.missingEvidence),
+          recommendations: toArray(payload.recommendations || document.recommendations),
+        },
+      })
+      updatedDocument = {
+        ...mergedDocument,
         analysisSummary: payload.analysisSummary || payload.summaryText || document.analysisSummary || document.summaryText,
+        providerName: payload.providerName || rebuiltStructured.providerName,
+        doctorName: payload.doctorName || rebuiltStructured.doctorName,
+        laterality: payload.laterality || rebuiltStructured.laterality,
+        severityLabel: payload.severityLabel || rebuiltStructured.severityLabel,
+        bodyAreas: uniqStrings([...toArray(mergedDocument.bodyAreas), ...toArray(rebuiltStructured.bodyAreas)]),
+        medicalFindings: uniqStrings([
+          ...toArray(mergedDocument.medicalFindings),
+          ...toArray(rebuiltStructured.diagnoses),
+          ...toArray(rebuiltStructured.objectiveFindings),
+        ]).slice(0, 8),
+        medicalDomains: uniqStrings([...toArray(mergedDocument.medicalDomains), ...toArray(rebuiltStructured.medicalDomains)]),
+        diagnoses: uniqStrings([...toArray(mergedDocument.diagnoses), ...toArray(rebuiltStructured.diagnoses)]),
+        symptoms: uniqStrings([...toArray(mergedDocument.symptoms), ...toArray(rebuiltStructured.symptoms)]),
+        objectiveFindings: uniqStrings([
+          ...toArray(mergedDocument.objectiveFindings),
+          ...toArray(rebuiltStructured.objectiveFindings),
+        ]),
+        functionalImpact: uniqStrings([
+          ...toArray(mergedDocument.functionalImpact),
+          ...toArray(rebuiltStructured.functionalImpact),
+        ]),
+        recommendations: uniqStrings([
+          ...toArray(mergedDocument.recommendations),
+          ...toArray(rebuiltStructured.recommendations),
+        ]),
+        doctorPrepPrompts: uniqStrings([
+          ...toArray(mergedDocument.doctorPrepPrompts),
+          ...toArray(rebuiltStructured.doctorPrepPrompts),
+        ]),
+        structuredData: {
+          ...rebuiltStructured,
+          ...(mergedDocument.structuredData && typeof mergedDocument.structuredData === 'object'
+            ? mergedDocument.structuredData
+            : {}),
+          bodyAreas: uniqStrings([...toArray(rebuiltStructured.bodyAreas), ...toArray(mergedDocument.structuredData?.bodyAreas)]),
+          diagnoses: uniqStrings([...toArray(rebuiltStructured.diagnoses), ...toArray(mergedDocument.structuredData?.diagnoses)]),
+          objectiveFindings: uniqStrings([
+            ...toArray(rebuiltStructured.objectiveFindings),
+            ...toArray(mergedDocument.structuredData?.objectiveFindings),
+          ]),
+          functionalImpact: uniqStrings([
+            ...toArray(rebuiltStructured.functionalImpact),
+            ...toArray(mergedDocument.structuredData?.functionalImpact),
+          ]),
+        },
         updatedAt: nowIso(),
       }
       return updatedDocument
@@ -6074,6 +6728,13 @@ router.post('/documents/upload', upload.single('file'), async (req, res) => {
   const title = auto.suggested.title || req.file.originalname
   const ocrStatus = auto?.scan?.textLength > 0 ? 'completed' : 'failed'
   const aiStatus = auto?.ai ? 'completed' : 'failed'
+  const structuredData = auto.structuredData || {}
+  const derivedMedicalFindings = uniqStrings([
+    ...splitDocumentInsights(auto.suggested.findings || auto.suggested.summaryText),
+    ...toArray(structuredData.diagnoses),
+    ...toArray(structuredData.objectiveFindings),
+    ...toArray(structuredData.symptoms),
+  ]).slice(0, 8)
   const fileInfo = {
     originalName: req.file.originalname,
     storedName: req.file.filename,
@@ -6088,6 +6749,8 @@ router.post('/documents/upload', upload.single('file'), async (req, res) => {
       req,
       {
         ...payload,
+        userId: ownerUserId,
+        caseId: payload.caseId || 'default-case',
         title,
         fileName: req.file.originalname,
         type: inferDocumentFileType({ file: fileInfo }),
@@ -6100,11 +6763,31 @@ router.post('/documents/upload', upload.single('file'), async (req, res) => {
         ocrStatus,
         aiStatus,
         analysisSummary: auto.suggested.summaryText || auto.suggested.findings || auto.ai?.aiSummary,
-        bodyAreas: [],
-        medicalFindings: splitDocumentInsights(auto.suggested.findings || auto.suggested.summaryText).slice(0, 6),
+        bodyAreas: uniqStrings([...toArray(payload.bodyAreas), ...toArray(structuredData.bodyAreas)]),
+        medicalFindings: derivedMedicalFindings,
         evidenceStrength: auto?.guidance?.quality?.score >= 75 ? 'strong' : auto?.guidance?.quality?.score >= 45 ? 'medium' : 'weak',
         tags: auto.ai.aiTags,
-        processingStatus: 'ai_classified',
+        processingStatus:
+          ocrStatus === 'failed' || auto?.guidance?.quality?.level === 'low' ? 'requires_review' : 'analyzed',
+        documentText: auto.rawText || normalizeScannedText(payload.documentText || ''),
+        extractedText: auto.rawText || normalizeScannedText(payload.documentText || ''),
+        scanMethod: auto?.scan?.method || 'none',
+        scanTextLength: auto?.scan?.textLength || 0,
+        documentTypeConfidence: auto?.ai?.confidence || null,
+        categoryConfidence: auto?.ai?.confidence || null,
+        providerName: structuredData.providerName || auto.suggested.source,
+        doctorName: structuredData.doctorName || '',
+        laterality: structuredData.laterality || '',
+        severityLabel: structuredData.severityLabel || '',
+        medicalDomains: toArray(structuredData.medicalDomains),
+        diagnoses: toArray(structuredData.diagnoses),
+        symptoms: toArray(structuredData.symptoms),
+        objectiveFindings: toArray(structuredData.objectiveFindings),
+        functionalImpact: toArray(structuredData.functionalImpact),
+        recommendations: toArray(structuredData.recommendations),
+        doctorPrepPrompts: toArray(structuredData.doctorPrepPrompts),
+        missingEvidence: toArray(structuredData.missingEvidence),
+        structuredData,
       },
       fileInfo,
     )
@@ -6123,6 +6806,8 @@ router.post('/documents/upload', upload.single('file'), async (req, res) => {
     created = {
       id: randomUUID(),
       ...payload,
+      userId: ownerUserId,
+      caseId: payload.caseId || 'default-case',
       title,
       fileName: req.file.originalname,
       type: inferDocumentFileType({ file: fileInfo }),
@@ -6135,11 +6820,31 @@ router.post('/documents/upload', upload.single('file'), async (req, res) => {
       ocrStatus,
       aiStatus,
       analysisSummary: auto.suggested.summaryText || auto.suggested.findings || auto.ai?.aiSummary,
-      bodyAreas: [],
-      medicalFindings: splitDocumentInsights(auto.suggested.findings || auto.suggested.summaryText).slice(0, 6),
+      bodyAreas: uniqStrings([...toArray(payload.bodyAreas), ...toArray(structuredData.bodyAreas)]),
+      medicalFindings: derivedMedicalFindings,
       evidenceStrength: auto?.guidance?.quality?.score >= 75 ? 'strong' : auto?.guidance?.quality?.score >= 45 ? 'medium' : 'weak',
       tags: auto.ai.aiTags,
-      processingStatus: 'ai_classified',
+      processingStatus:
+        ocrStatus === 'failed' || auto?.guidance?.quality?.level === 'low' ? 'requires_review' : 'analyzed',
+      documentText: auto.rawText || normalizeScannedText(payload.documentText || ''),
+      extractedText: auto.rawText || normalizeScannedText(payload.documentText || ''),
+      scanMethod: auto?.scan?.method || 'none',
+      scanTextLength: auto?.scan?.textLength || 0,
+      documentTypeConfidence: auto?.ai?.confidence || null,
+      categoryConfidence: auto?.ai?.confidence || null,
+      providerName: structuredData.providerName || auto.suggested.source,
+      doctorName: structuredData.doctorName || '',
+      laterality: structuredData.laterality || '',
+      severityLabel: structuredData.severityLabel || '',
+      medicalDomains: toArray(structuredData.medicalDomains),
+      diagnoses: toArray(structuredData.diagnoses),
+      symptoms: toArray(structuredData.symptoms),
+      objectiveFindings: toArray(structuredData.objectiveFindings),
+      functionalImpact: toArray(structuredData.functionalImpact),
+      recommendations: toArray(structuredData.recommendations),
+      doctorPrepPrompts: toArray(structuredData.doctorPrepPrompts),
+      missingEvidence: toArray(structuredData.missingEvidence),
+      structuredData,
       file: fileInfo,
       createdAt: nowIso(),
       updatedAt: nowIso(),

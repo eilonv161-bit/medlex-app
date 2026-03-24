@@ -103,9 +103,9 @@ async function runFlowIteration(iterationIndex) {
         [
           `Neurology follow-up ${iterationIndex}\nDate: 2026-02-11\nFindings: chronic pain, numbness and functional limitation.`,
         ],
-        { type: 'text/plain' },
+        { type: 'application/pdf' },
       ),
-      `scan-smoke-${iterationIndex}.txt`,
+      `scan-smoke-${iterationIndex}.pdf`,
     )
     const scanRes = await api('/api/documents/scan', testUserId, {
       method: 'POST',

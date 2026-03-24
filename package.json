@@ -11,6 +11,7 @@
     "start:medlex": "sh scripts/start-medlex.sh",
     "stop:medlex": "sh scripts/stop-medlex.sh",
     "knowledge:reindex": "node scripts/reindex-official-knowledge.mjs",
+    "go-live:check": "node scripts/go-live-check.mjs",
     "test:smoke": "node scripts/smoke-e2e.mjs",
     "test:ui": "node scripts/ui-smoke.mjs",
     "build": "vite build",

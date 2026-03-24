@@ -11,10 +11,10 @@ import {
   PersonStanding,
   Scale,
   ShieldCheck,
+  Stethoscope,
 } from 'lucide-react'
 import bodyReferenceImage from './Gemini_Generated_Image_9wxp7a9wxp7a9wxp.png'
 import CasePrepWorkspace from './CasePrepWorkspace.jsx'
-import PremiumAiDock from './components/premium/PremiumAiDock.jsx'
 import PremiumShell from './components/premium/PremiumShell.jsx'
 import { isSupabaseConfigured, supabase } from './lib/supabaseClient.js'
 import './App.css'
@@ -504,6 +504,7 @@ const PORTAL_PAGES = [
   { id: 'documents', label: 'מסמכים רפואיים', icon: FileText },
   { id: 'analysis', label: 'ניתוח מסמכים', icon: Brain },
   { id: 'body', label: 'מפת גוף', icon: PersonStanding },
+  { id: 'doctorPrep', label: 'הכנה לרופא', icon: Stethoscope },
   { id: 'rights', label: 'התאמה לתקנות', icon: Scale },
   { id: 'tasks', label: 'משימות', icon: ListChecks },
   { id: 'process', label: 'ניתוח תיק', icon: ChartColumn },
@@ -2613,6 +2614,52 @@ function formatOfficialSourceDomain(domain = '') {
   return normalized
 }
 
+const OFFICIAL_RESOURCE_LINKS = [
+  {
+    id: 'rehabilitation-home',
+    title: 'אגף השיקום',
+    description: 'מידע רשמי על זכויות, מסלולי טיפול והכנה לוועדה עבור פצועי צה"ל ונכי צה"ל.',
+    url: 'https://shikum.mod.gov.il/',
+    tracks: ['idf', 'both', 'all'],
+  },
+  {
+    id: 'btl-disability-home',
+    title: 'ביטוח לאומי - נכות כללית',
+    description: 'עמוד הכניסה הרשמי לזכויות, תביעה, ועדות רפואיות ומסמכים נדרשים.',
+    url: 'https://www.btl.gov.il/benefits/Disability/Pages/default.aspx',
+    tracks: ['btl', 'both', 'all'],
+  },
+  {
+    id: 'btl-medical-percent',
+    title: 'קביעת אחוז הנכות הרפואית',
+    description: 'הסבר רשמי על אופן קביעת דרגת הנכות הרפואית ועל המבחנים הרפואיים.',
+    url: 'https://www.btl.gov.il/benefits/Disability/Pages/%D7%A7%D7%91%D7%99%D7%A2%D7%AA%20%D7%90%D7%97%D7%95%D7%96%20%D7%94%D7%A0%D7%9B%D7%95%D7%AA%20%D7%94%D7%A8%D7%A4%D7%95%D7%90%D7%99%D7%AA.aspx',
+    tracks: ['btl', 'both', 'all'],
+  },
+  {
+    id: 'btl-guided-hand',
+    title: 'יד מכוונת',
+    description: 'שירות הכוונה חינמי של ביטוח לאומי להכנה לוועדה רפואית.',
+    url: 'https://www.btl.gov.il/benefits/Disability/Pages/%D7%99%D7%93%20%D7%9E%D7%9B%D7%95%D7%95%D7%A0%D7%AA.aspx',
+    tracks: ['btl', 'both', 'all'],
+  },
+  {
+    id: 'btl-forms',
+    title: 'טפסי נכות ביטוח לאומי',
+    description: 'טפסים רשמיים להגשת תביעה, מסמכים משלימים ועדכון מידע בתיק.',
+    url: 'https://www.btl.gov.il/benefits/Disability/Pages/%D7%98%D7%A4%D7%A1%D7%99%D7%9D.aspx',
+    tracks: ['btl', 'both', 'all'],
+  },
+]
+
+function getOfficialResourceLinks(track = '') {
+  const normalizedTrack = normalizeClaimTrack(track)
+  return OFFICIAL_RESOURCE_LINKS.filter((item) => {
+    if (normalizedTrack === 'not_started') return item.tracks.includes('all')
+    return item.tracks.includes(normalizedTrack) || item.tracks.includes('all')
+  })
+}
+
 function formatTrustedDomainsList(domains = []) {
   return uniqStrings(toArray(domains).map((domain) => formatOfficialSourceDomain(domain)).filter(Boolean)).join(' · ')
 }
@@ -2664,6 +2711,7 @@ function portalPageLabel(pageId, language = 'he') {
     documents: isEnglish ? 'Medical Documents' : 'מסמכים רפואיים',
     analysis: isEnglish ? 'Document Analysis' : 'ניתוח מסמכים',
     body: isEnglish ? 'Body Map' : 'מפת גוף',
+    doctorPrep: isEnglish ? 'Doctor Prep' : 'הכנה לרופא',
     rights: isEnglish ? 'Regulation Matching' : 'התאמה לתקנות',
     tasks: isEnglish ? 'Tasks' : 'משימות',
     process: isEnglish ? 'Case Analysis' : 'ניתוח תיק',
@@ -3433,6 +3481,7 @@ function App() {
   function documentUiStatusLabel(status) {
     if (status === 'analyzed') return 'נותח'
     if (status === 'processing') return 'בתהליך OCR'
+    if (status === 'requires_review') return 'דורש בדיקה'
     if (status === 'missing_data') return 'חסר מידע'
     return 'שגיאה'
   }
@@ -3441,6 +3490,9 @@ function App() {
     const status = documentUiStatus(doc)
     if (status === 'processing') {
       return `OCR: ${doc?.ocrStatus === 'completed' ? 'הושלם' : 'בתהליך'} · AI: ${doc?.aiStatus === 'completed' ? 'הושלם' : 'ממתין'}`
+    }
+    if (status === 'requires_review') {
+      return 'יש במסמך בסיס רפואי חלקי, אבל נדרשת בדיקה ידנית או מסמך ברור/עדכני יותר לפני שאפשר להישען עליו.'
     }
     if (status === 'missing_data') return 'המסמך נשמר אך חסרים ממצאים או סיכום קצרים להצגה.'
     if (status === 'error') return 'לא הצלחנו לנתח את המסמך. נסה להעלות שוב או קובץ ברור יותר.'
@@ -3453,6 +3505,22 @@ function App() {
     if (normalized === 'medium') return 'בינונית'
     if (normalized === 'weak') return 'נמוכה'
     return 'לא ידוע'
+  }
+
+  function documentStructuredData(doc = {}) {
+    return doc?.structuredData && typeof doc.structuredData === 'object' ? doc.structuredData : {}
+  }
+
+  function documentConfidenceLabel(value) {
+    const score = Number(value || 0)
+    if (!Number.isFinite(score) || score <= 0) return 'לא ידוע'
+    if (score <= 1) return `${Math.round(score * 100)}%`
+    return `${Math.round(score)}%`
+  }
+
+  function documentListItems(items = [], emptyLabel = 'אין מידע זמין עדיין') {
+    const normalized = Array.isArray(items) ? items.map((item) => String(item || '').trim()).filter(Boolean) : []
+    return normalized.length > 0 ? normalized : [emptyLabel]
   }
 
   function normalizeDocumentTitle(title = '') {
@@ -3518,6 +3586,16 @@ function App() {
           currentLanguage === 'en'
             ? 'Scan quality is low or too little structured medical text was detected. Re-uploading a clearer file will improve the case.'
             : 'איכות הסריקה נמוכה או שזוהה מעט מדי טקסט רפואי מובנה. העלאה מחדש של קובץ ברור יותר תחזק את התיק.',
+      }
+    }
+    if (status === 'requires_review') {
+      return {
+        tone: 'warning',
+        title: currentLanguage === 'en' ? 'Needs review' : 'דורש בדיקה אנושית',
+        description:
+          currentLanguage === 'en'
+            ? 'The system found relevant signals, but the document still needs clearer support before it can strongly back the case.'
+            : 'המערכת זיהתה כיוון רלוונטי, אבל עדיין חסרה במסמך בהירות מספקת כדי להישען עליו חזק בתיק.',
       }
     }
     if (status === 'processing') {
@@ -3611,6 +3689,15 @@ function App() {
         doc.summaryText,
         doc.findings,
         doc.analysisSummary,
+        doc.documentText,
+        doc.providerName,
+        doc.doctorName,
+        doc.laterality,
+        ...(Array.isArray(doc.medicalDomains) ? doc.medicalDomains : []),
+        ...(Array.isArray(doc.diagnoses) ? doc.diagnoses : []),
+        ...(Array.isArray(doc.symptoms) ? doc.symptoms : []),
+        ...(Array.isArray(doc.objectiveFindings) ? doc.objectiveFindings : []),
+        ...(Array.isArray(doc.functionalImpact) ? doc.functionalImpact : []),
         doc.documentDate,
         ...(Array.isArray(doc.medicalFindings) ? doc.medicalFindings : []),
         ...(Array.isArray(doc.linkedRegulations) ? doc.linkedRegulations.map((item) => item.title) : []),
@@ -4375,6 +4462,98 @@ function App() {
     [bodyMapView, bodyMapZoneItems],
   )
 
+  const activeClaimTrack = useMemo(() => {
+    const candidates = [
+      rightsTrack,
+      wizardForm.claimTrack,
+      bodyMapOnboarding?.claimTrack,
+      profileSnapshot?.claimStatus,
+      dashboardState.data?.claimTrack,
+    ]
+    for (const candidate of candidates) {
+      const normalized = normalizeClaimTrack(candidate)
+      if (normalized !== 'not_started') return normalized
+    }
+    return 'not_started'
+  }, [
+    rightsTrack,
+    wizardForm.claimTrack,
+    bodyMapOnboarding?.claimTrack,
+    profileSnapshot?.claimStatus,
+    dashboardState.data?.claimTrack,
+  ])
+
+  const doctorPrepScreenData = useMemo(() => {
+    const documents = [...bodyMapDocs].sort((a, b) => (documentTimestamp(b) || 0) - (documentTimestamp(a) || 0))
+    const regulationMatches = Array.isArray(analysisData.regulationMatches) ? analysisData.regulationMatches : []
+    const openTasks = Array.isArray(processState.tasks)
+      ? processState.tasks.filter((task) => isTaskActionable(task) && isTaskRuleBacked(task))
+      : []
+    const gaps = Array.isArray(processState.gaps) ? processState.gaps : []
+    const report = buildDoctorVisitReport({
+      entries: bodyJournal,
+      documents,
+      profile: profileSnapshot,
+      userName: authUser?.name || '',
+      claimTrack: activeClaimTrack,
+      periodDays: doctorReportPeriodDays,
+      specialtyChoice: doctorReportSpecialty,
+    })
+
+    const doctorPrompts = uniqueStringList([
+      ...documents.flatMap((doc) => (Array.isArray(doc.doctorPrepPrompts) ? doc.doctorPrepPrompts : [])),
+      ...gaps
+        .filter((gap) => ['high', 'medium'].includes(String(gap.severity || '').toLowerCase()))
+        .map((gap) => `בקש/י מהרופא להתייחס במפורש ל: ${gap.suggestedAction || gap.title}`),
+      ...openTasks
+        .filter((task) => /רופא|בדיקה|מסמך|תפקוד|תחושה|כוח/.test(String(`${task.title || ''} ${task.shortDescription || ''}`)))
+        .map((task) => taskActionText(task)),
+    ]).slice(0, 8)
+
+    const missingItems = uniqueStringList([
+      ...gaps.map((gap) => gap.title || gap.suggestedAction || ''),
+      ...regulationMatches.flatMap((match) => (Array.isArray(match.missingItems) ? match.missingItems : [])),
+      ...openTasks.map((task) => task.title || ''),
+    ]).slice(0, 6)
+
+    const strongestDocuments = documents
+      .filter((doc) => documentTrustState(doc).tone === 'success' || documentEvidenceStrengthLabel(doc.evidenceStrength) === 'חזק')
+      .slice(0, 4)
+
+    const strongRegulations = regulationMatches
+      .filter((match) => String(match.evidenceStrength || '').toLowerCase() === 'strong')
+      .slice(0, 4)
+
+    const functionalSignals = uniqueStringList([
+      ...documents.flatMap((doc) => (Array.isArray(doc.functionalImpact) ? doc.functionalImpact : [])),
+      ...bodyJournal.flatMap((entry) => [
+        ...(Array.isArray(entry.functionalLimits) ? entry.functionalLimits : []),
+        ...splitMultiValueText(entry.affectsFunction),
+      ]),
+    ]).slice(0, 6)
+
+    return {
+      report,
+      doctorPrompts,
+      missingItems,
+      strongestDocuments,
+      strongRegulations,
+      functionalSignals,
+      empty: documents.length === 0 && bodyJournal.length === 0,
+    }
+  }, [
+    activeClaimTrack,
+    analysisData.regulationMatches,
+    authUser?.name,
+    bodyJournal,
+    bodyMapDocs,
+    doctorReportPeriodDays,
+    doctorReportSpecialty,
+    processState.gaps,
+    processState.tasks,
+    profileSnapshot,
+  ])
+
   const reportedBodyZones = useMemo(() => {
     const stateRank = { critical: 0, reported: 1, supported: 2, none: 3 }
     return bodyMapZoneItems
@@ -4692,27 +4871,6 @@ function App() {
     return Math.round(((documentsRatio + bodyRatio + regulationRatio + tasksRatio) / 4) * 100)
   }, [processState])
   const sidebarCollapsedDesktop = !navDrawerOpen && !isMobileSidebarViewport
-
-  const activeClaimTrack = useMemo(() => {
-    const candidates = [
-      rightsTrack,
-      wizardForm.claimTrack,
-      bodyMapOnboarding?.claimTrack,
-      profileSnapshot?.claimStatus,
-      dashboardState.data?.claimTrack,
-    ]
-    for (const candidate of candidates) {
-      const normalized = normalizeClaimTrack(candidate)
-      if (normalized !== 'not_started') return normalized
-    }
-    return 'not_started'
-  }, [
-    rightsTrack,
-    wizardForm.claimTrack,
-    bodyMapOnboarding?.claimTrack,
-    profileSnapshot?.claimStatus,
-    dashboardState.data?.claimTrack,
-  ])
 
   async function apiFetch(path, options = {}) {
     const headers = new Headers(options.headers || {})
@@ -8061,6 +8219,7 @@ function App() {
     )
     const analyzedCount = bodyMapDocs.filter((doc) => documentUiStatus(doc) === 'analyzed').length
     const selectedFileNames = documentUploadFiles.slice(0, 4).map((file) => file.name)
+    const cameraCaptureSupported = typeof navigator !== 'undefined' && /iphone|ipad|ipod|android/i.test(navigator.userAgent)
 
     function downloadDocument(doc) {
       const safeFilename = String(doc.fileName || doc.title || 'document').replace(/[^\p{L}\p{N}._-]+/gu, '_')
@@ -8103,47 +8262,37 @@ function App() {
               <h1>מסמכים רפואיים</h1>
               <p>כאן מתחיל התיק: מעלים מסמך, מנתחים אותו, ורק אחר כך עוברים לתקנות ולמשימות.</p>
             </div>
-            <div className="page-head-actions">
-              <button type="button" className="secondary" onClick={() => void runAnalysis()} disabled={analysisBusy}>
-                {analysisBusy ? 'מנתח...' : 'נתח מחדש'}
-              </button>
-            </div>
           </div>
 
-          <section className="flow-guidance-strip is-next-step">
-            <div className="flow-guidance-copy">
-              <strong>השלב הבא שלך</strong>
+          <section className="documents-primary-summary" aria-label="מצב מסמכים נוכחי">
+            <div className="documents-primary-summary-copy">
+              <span className="documents-primary-summary-kicker">מצב המסמכים בתיק</span>
+              <h2>{mainBlockerLabel}</h2>
               <p>
                 {nextDocumentTask
-                  ? `${nextDocumentTask.title || 'חסר לך מסמך רפואי משלים'}. ${taskActionText(nextDocumentTask)}`
-                  : 'אחרי שהמסמך נותח, עוברים ל־ניתוח מסמכים, אחר כך להתאמה לתקנות, ואת כל החוסרים והפעולות תראה במסך משימות.'}
+                  ? `${taskActionText(nextDocumentTask)}`
+                  : hasDocuments
+                    ? 'המסמכים המרכזיים כבר בתיק. עכשיו צריך לוודא שהם מנותחים ונשענים נכון על התקנות והמשימות.'
+                    : 'העלה מסמך ראשון כדי להתחיל בניתוח, זיהוי פערים, וחיבור מסודר לתקנות.'}
               </p>
             </div>
-            <button
-              type="button"
-              className="auth-primary-cta"
-              onClick={handleDocumentsNextAction}
-            >
-              {'המשך טיפול'}
+            <div className="documents-primary-summary-meta">
+              <article className="documents-primary-stat">
+                <span>מוכנות תיק</span>
+                <strong>{readinessPercent}%</strong>
+              </article>
+              <article className="documents-primary-stat">
+                <span>חסרים קריטיים</span>
+                <strong>{criticalGapCount}</strong>
+              </article>
+              <article className="documents-primary-stat">
+                <span>מסמכים שנותחו</span>
+                <strong>{analyzedCount}</strong>
+              </article>
+            </div>
+            <button type="button" className="auth-primary-cta documents-primary-cta" onClick={handleDocumentsNextAction}>
+              המשך
             </button>
-          </section>
-
-          <section className="documents-quick-overview" aria-label="מבט מהיר על מצב המסמכים">
-            <article className="documents-quick-card">
-              <span>מה יש כבר בתיק</span>
-              <strong>{bodyMapDocs.length} מסמכים</strong>
-              <small>{analyzedCount} נותחו בהצלחה ומוכנים להמשך התיק</small>
-            </article>
-            <article className="documents-quick-card is-warning">
-              <span>מה עדיין חסר</span>
-              <strong>{nextDocumentTask ? nextDocumentTask.title : 'אין כרגע חסר דחוף במסמכים'}</strong>
-              <small>{nextDocumentTask ? taskActionText(nextDocumentTask) : 'אפשר להמשיך לניתוח מסמכים או להתאמה לתקנות.'}</small>
-            </article>
-            <article className="documents-quick-card">
-              <span>לאן ממשיכים</span>
-              <strong>{openTasksCount > 0 ? 'למשימות ולחוסרים' : 'לניתוח מסמכים'}</strong>
-              <small>{openTasksCount > 0 ? `${openTasksCount} משימות פתוחות כבר ממתינות להמשך טיפול` : 'המסמכים מוכנים לשלב הבא בזרימה'}</small>
-            </article>
           </section>
 
           <section className="documents-controls-bar" aria-label="חיפוש וסינון מסמכים">
@@ -8166,22 +8315,9 @@ function App() {
                 ))}
               </select>
             </label>
-            <div className="documents-view-toggle" role="tablist" aria-label="תצוגת מסמכים">
-              <button
-                type="button"
-                className={documentsViewMode === 'table' ? 'secondary is-active' : 'secondary'}
-                onClick={() => setDocumentsViewMode('table')}
-              >
-                טבלה
-              </button>
-              <button
-                type="button"
-                className={documentsViewMode === 'cards' ? 'secondary is-active' : 'secondary'}
-                onClick={() => setDocumentsViewMode('cards')}
-              >
-                כרטיסים
-              </button>
-            </div>
+            <button type="button" className="secondary documents-inline-action" onClick={() => void runAnalysis()} disabled={analysisBusy || !hasDocuments}>
+              {analysisBusy ? 'מנתח...' : 'רענן ניתוח'}
+            </button>
           </section>
 
           <section className="documents-dropzone-card" aria-label="העלאת מסמכים">
@@ -8217,6 +8353,17 @@ function App() {
                 <label htmlFor="documents-upload-file-input-inline" className="doc-upload-file-trigger">
                   בחר קבצים
                 </label>
+                <input
+                  id="documents-upload-camera-input-inline"
+                  className="doc-upload-file-input"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(event) => applyDocumentUploadSelection(event.target.files, 'צילום מהטלפון')}
+                />
+                <label htmlFor="documents-upload-camera-input-inline" className="secondary documents-camera-trigger">
+                  צלם מסמך
+                </label>
                 <button
                   type="button"
                   className="secondary"
@@ -8231,28 +8378,26 @@ function App() {
                   </button>
                 ) : null}
               </div>
+              <small className="documents-inline-hint">
+                {cameraCaptureSupported
+                  ? 'אפשר לצלם עכשיו מסמך ישירות מהטלפון, והמערכת תכניס אותו מיידית לצינור ה־OCR והניתוח.'
+                  : 'מהטלפון אפשר להשתמש בכפתור "צלם מסמך" כדי להעלות מסמך רפואי ישירות למערכת.'}
+              </small>
             </div>
 
-            <div className="documents-upload-status-grid">
-              <article className="documents-upload-status-card">
-                <span>שלב נוכחי</span>
-                <strong>{documentUploadStageLabel(documentUploadStage)}</strong>
-                <div className="documents-upload-progress">
-                  <div className="documents-upload-progress-fill" style={{ width: `${documentUploadProgress}%` }} />
+            <article className="documents-upload-status-card documents-upload-status-card--single">
+              <div className="documents-upload-status-head">
+                <div>
+                  <span>סטטוס העלאה</span>
+                  <strong>{documentUploadStageLabel(documentUploadStage)}</strong>
                 </div>
-                <small>{documentUploadProgress}%</small>
-              </article>
-              <article className="documents-upload-status-card">
-                <span>קבצים שנבחרו</span>
-                <strong>{documentUploadFiles.length || 0}</strong>
-                <small>{selectedFileNames.length > 0 ? selectedFileNames.join(' · ') : 'עדיין לא נבחרו קבצים'}</small>
-              </article>
-              <article className="documents-upload-status-card">
-                <span>השלב הבא</span>
-                <strong>OCR → AI → תקנות → משימות</strong>
-                <small>כל מסמך מתקדם אוטומטית בצינור העיבוד של התיק.</small>
-              </article>
-            </div>
+                <small>{documentUploadFiles.length || 0} קבצים נבחרו</small>
+              </div>
+              <div className="documents-upload-progress">
+                <div className="documents-upload-progress-fill" style={{ width: `${documentUploadProgress}%` }} />
+              </div>
+              <small>{selectedFileNames.length > 0 ? selectedFileNames.join(' · ') : 'הקובץ שתעלה כאן יעבור OCR, ניתוח AI, התאמה לתקנות, וזיהוי חוסרים.'}</small>
+            </article>
 
             <details
               className="doc-upload-advanced"
@@ -8307,44 +8452,6 @@ function App() {
             {documentsActionFeedback ? <p className="auth-success">{documentsActionFeedback}</p> : null}
           </section>
 
-          <section className="documents-summary-grid">
-            <article className="documents-summary-card">
-              <span>מסמכים בתיק</span>
-              <strong>{bodyMapDocs.length}</strong>
-              <small>{analyzedCount} נותחו בהצלחה</small>
-            </article>
-            <article className="documents-summary-card">
-              <span>התאמות לתקנות</span>
-              <strong>{totalLinkedRegulations}</strong>
-              <small>מבוסס על מאגר תקנות פנימי</small>
-            </article>
-            <article className="documents-summary-card">
-              <span>משימות שנוצרו</span>
-              <strong>{totalLinkedTasks}</strong>
-              <small>נוצרו אוטומטית בעקבות מסמכים</small>
-            </article>
-          </section>
-
-          {documentSearchGroups.length > 0 ? (
-            <section className="documents-search-groups" aria-label="תוצאות חיפוש במסמכים">
-              {documentSearchGroups.map((group) => (
-                <article key={group.key} className="documents-search-group-card">
-                  <h2>{group.title}</h2>
-                  <ul className="dashboard-list">
-                    {group.items.map((item) => (
-                      <li key={item.id}>
-                        <button type="button" className="documents-search-result" onClick={item.action}>
-                          <strong>{item.title}</strong>
-                          <small>{item.subtitle}</small>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </article>
-              ))}
-            </section>
-          ) : null}
-
           {!hasDocuments ? (
             <section className="empty-state-card">
               <h3>אין עדיין מסמכים</h3>
@@ -8358,99 +8465,80 @@ function App() {
             <section className="documents-results-section">
               <div className="documents-section-head">
                 <div>
-                  <h2>{documentsViewMode === 'table' ? 'רשימת מסמכים' : 'כרטיסי מסמכים'}</h2>
-                  <p>כל מסמך מציג סטטוס עיבוד, ממצאים, התאמות לתקנות ומשימות שנוצרו ממנו.</p>
+                  <h2>המסמכים שלך</h2>
+                  <p>כאן רואים מה עלה, מה נותח, ומה עדיין דורש השלמה לפני שממשיכים לתקנות ולמשימות.</p>
                 </div>
               </div>
 
-              {documentsViewMode === 'table' ? (
-                <section className="documents-table-wrap">
-                  <table className="documents-table">
-                    <thead>
-                      <tr>
-                        <th>מסמך</th>
-                        <th>סוג</th>
-                        <th>תאריך</th>
-                        <th>סטטוס</th>
-                        <th>פעולות</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredDocuments.map((doc) => {
-                        const status = documentUiStatus(doc)
-                        return (
-                          <tr key={doc.id}>
-                            <td>
-                              <strong>{normalizeDocumentTitle(doc.title || doc.fileName)}</strong>
-                              <small>{doc.category || doc.type || 'לא סווג'} · {doc.analysisSummary || 'אין תקציר עדיין'}</small>
-                            </td>
-                            <td>{doc.type || doc.category || '-'}</td>
-                            <td>{formatDateDisplay(doc.documentDate || doc.uploadedAt || doc.createdAt, '-')}</td>
-                            <td>
-                              <span className={`status-badge is-${status}`}>{documentUiStatusLabel(status)}</span>
-                            </td>
-                            <td>
-                              <div className="documents-row-actions">
-                                <button type="button" className="secondary" onClick={() => setDocumentsPreview(doc)}>
-                                  פתח ניתוח
-                                </button>
-                                <details className="row-action-menu">
-                                  <summary>⋯</summary>
-                                  <button type="button" onClick={() => downloadDocument(doc)}>הורדה</button>
-                                  <button type="button" onClick={() => requestDocumentReplace(doc)}>החלפה</button>
-                                  <button type="button" className="is-danger" onClick={() => void deleteDocument(doc)}>מחיקה</button>
-                                </details>
-                              </div>
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </section>
-              ) : (
-                <section className="documents-cards-grid">
-                  {filteredDocuments.map((doc) => (
-                    <article key={doc.id} className="documents-evidence-card">
-                      {(() => {
-                        const trust = documentTrustState(doc)
-                        return (
-                          <div className={`documents-trust-banner is-${trust.tone}`}>
-                            <strong>{trust.title}</strong>
-                            <small>{trust.description}</small>
-                          </div>
-                        )
-                      })()}
-                      <div className="documents-evidence-head">
-                        <div>
-                          <strong>{normalizeDocumentTitle(doc.title || doc.fileName)}</strong>
-                          <small>{doc.type || doc.category || 'מסמך'} · {formatDateDisplay(doc.documentDate || doc.uploadedAt || doc.createdAt, '-')}</small>
+              <section className="documents-cards-grid">
+                {filteredDocuments.map((doc) => (
+                  <article key={doc.id} className="documents-evidence-card">
+                    {(() => {
+                      const trust = documentTrustState(doc)
+                      return (
+                        <div className={`documents-trust-banner is-${trust.tone}`}>
+                          <strong>{trust.title}</strong>
+                          <small>{trust.description}</small>
                         </div>
-                        <span className={`status-badge is-${documentUiStatus(doc)}`}>{documentUiStatusLabel(documentUiStatus(doc))}</span>
+                      )
+                    })()}
+                    <div className="documents-evidence-head">
+                      <div>
+                        <strong>{normalizeDocumentTitle(doc.title || doc.fileName)}</strong>
+                        <small>{doc.type || doc.category || 'מסמך'} · {formatDateDisplay(doc.documentDate || doc.uploadedAt || doc.createdAt, '-')}</small>
                       </div>
-                      <p>{documentNeedsCareMessage(doc)}</p>
-                      <div className="documents-evidence-meta">
-                        <small><strong>קטגוריה:</strong> {doc.category || 'אחר'}</small>
-                        <small><strong>תקנות קשורות:</strong> {doc.linkedRegulations?.length || 0}</small>
-                        <small><strong>משימות קשורות:</strong> {doc.linkedTasks?.length || 0}</small>
-                        <small><strong>עוצמת ראיה:</strong> {documentEvidenceStrengthLabel(doc.evidenceStrength)}</small>
-                      </div>
-                      <div className="documents-card-actions">
-                        <button type="button" className="auth-primary-cta" onClick={() => setDocumentsPreview(doc)}>
-                          פתח ניתוח
-                        </button>
-                        {renderActionMenu([
-                          { label: 'הורדה', onClick: () => downloadDocument(doc) },
-                          { label: 'החלפה', onClick: () => requestDocumentReplace(doc) },
-                          { label: 'מחיקה', onClick: () => void deleteDocument(doc), danger: true },
-                        ])}
-                      </div>
-                    </article>
-                  ))}
-                </section>
-              )}
+                      <span className={`status-badge is-${documentUiStatus(doc)}`}>{documentUiStatusLabel(documentUiStatus(doc))}</span>
+                    </div>
+                    <p>{documentNeedsCareMessage(doc)}</p>
+                    <div className="documents-evidence-meta">
+                      <small><strong>קטגוריה:</strong> {doc.category || 'אחר'}</small>
+                      <small><strong>תקנות קשורות:</strong> {doc.linkedRegulations?.length || 0}</small>
+                      <small><strong>משימות קשורות:</strong> {doc.linkedTasks?.length || 0}</small>
+                      <small><strong>עוצמת ראיה:</strong> {documentEvidenceStrengthLabel(doc.evidenceStrength)}</small>
+                    </div>
+                    <div className="documents-card-actions">
+                      <button type="button" className="auth-primary-cta" onClick={() => setDocumentsPreview(doc)}>
+                        פתח ניתוח
+                      </button>
+                      {renderActionMenu([
+                        { label: 'הורדה', onClick: () => downloadDocument(doc) },
+                        { label: 'החלפה', onClick: () => requestDocumentReplace(doc) },
+                        { label: 'מחיקה', onClick: () => void deleteDocument(doc), danger: true },
+                      ])}
+                    </div>
+                  </article>
+                ))}
+              </section>
             </section>
           )}
+
+          {documentsQuery.trim() && documentSearchGroups.length > 0 ? (
+            <section className="documents-secondary-insights" aria-label="תובנות חיפוש במסמכים">
+              <div className="documents-section-head">
+                <div>
+                  <h2>תוצאות קשורות מהתיק</h2>
+                  <p>אם חיפשת ממצא, תאריך או מסמך, כאן תראה את ההתאמות הכי שימושיות כדי להמשיך מהר.</p>
+                </div>
+              </div>
+              <div className="documents-search-groups">
+                {documentSearchGroups.map((group) => (
+                  <article key={group.key} className="documents-search-group-card">
+                    <h2>{group.title}</h2>
+                    <ul className="dashboard-list">
+                      {group.items.map((item) => (
+                        <li key={item.id}>
+                          <button type="button" className="documents-search-result" onClick={item.action}>
+                            <strong>{item.title}</strong>
+                            <small>{item.subtitle}</small>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           {documentsPreview ? (
             <div className="part-modal-backdrop" role="presentation" onClick={() => setDocumentsPreview(null)}>
@@ -8463,36 +8551,65 @@ function App() {
                     <h3>{documentTrustState(documentsPreview).title}</h3>
                     <p>{documentTrustState(documentsPreview).description}</p>
                     {documentTrustState(documentsPreview).tone !== 'success' ? (
-                      <small>במצב כזה המערכת מציגה רק נתונים מובנים ובטוחים יחסית, ולא מסתמכת על OCR שבור.</small>
+                        <small>במצב כזה המערכת מציגה רק נתונים מובנים ובטוחים יחסית, ולא מסתמכת על OCR שבור.</small>
                     ) : null}
                   </section>
                   <section className="documents-analysis-section">
-                    <h3>Detected medical findings</h3>
+                    <h3>פרופיל המסמך</h3>
+                    <div className="documents-kv-grid">
+                      <small><strong>סוג מסמך:</strong> {documentsPreview.type || documentsPreview.category || 'לא זוהה'}</small>
+                      <small><strong>תחום רפואי:</strong> {documentListItems(documentsPreview.medicalDomains, 'טרם זוהה').join(' · ')}</small>
+                      <small><strong>מקור רפואי:</strong> {documentsPreview.providerName || documentsPreview.source || 'לא זוהה'}</small>
+                      <small><strong>רופא/ה:</strong> {documentsPreview.doctorName || 'לא זוהה'}</small>
+                      <small><strong>איברים קשורים:</strong> {documentListItems(documentsPreview.detectedBodyAreas, 'לא זוהו').join(' · ')}</small>
+                      <small><strong>צד:</strong> {documentsPreview.laterality || 'לא זוהה'}</small>
+                      <small><strong>רמת חומרה:</strong> {documentsPreview.severityLabel || 'טרם זוהתה'}</small>
+                      <small><strong>ביטחון בסיווג:</strong> {documentConfidenceLabel(documentsPreview.documentTypeConfidence || documentsPreview.categoryConfidence)}</small>
+                    </div>
+                  </section>
+                  <section className="documents-analysis-section">
+                    <h3>מה זוהה רפואית</h3>
                     <ul className="doc-guidance-list">
-                      {(documentsPreview.medicalFindings || []).length > 0 ? (
-                        documentsPreview.medicalFindings.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)
-                      ) : (
-                        <li>{documentTrustState(documentsPreview).tone === 'success' ? 'לא זוהו ממצאים מספקים במסמך זה.' : 'הזיהוי עדיין חלקי, ולכן לא מוצג כאן ממצא רפואי סופי.'}</li>
-                      )}
+                      {documentListItems(
+                        [
+                          ...(Array.isArray(documentsPreview.diagnoses) ? documentsPreview.diagnoses : []),
+                          ...(Array.isArray(documentsPreview.objectiveFindings) ? documentsPreview.objectiveFindings : []),
+                          ...(Array.isArray(documentsPreview.medicalFindings) ? documentsPreview.medicalFindings : []),
+                        ],
+                        documentTrustState(documentsPreview).tone === 'success'
+                          ? 'לא זוהו ממצאים מספקים במסמך זה.'
+                          : 'הזיהוי עדיין חלקי, ולכן לא מוצג כאן ממצא רפואי סופי.',
+                      ).map((item, index) => <li key={`${item}-${index}`}>{item}</li>)
+                      }
                     </ul>
                   </section>
                   <section className="documents-analysis-section">
-                    <h3>Detected body areas</h3>
+                    <h3>משמעות תפקודית ורפואית</h3>
                     <ul className="doc-guidance-list">
-                      {(documentsPreview.detectedBodyAreas || []).length > 0 ? (
-                        documentsPreview.detectedBodyAreas.map((item) => <li key={item}>{item}</li>)
-                      ) : (
-                        <li>לא זוהו אזורי גוף ברורים.</li>
-                      )}
+                      {documentListItems(
+                        [
+                          ...(Array.isArray(documentsPreview.symptoms) ? documentsPreview.symptoms : []),
+                          ...(Array.isArray(documentsPreview.functionalImpact) ? documentsPreview.functionalImpact : []),
+                        ],
+                        'עדיין לא זוהתה במסמך השפעה תפקודית ברורה.',
+                      ).map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
                     </ul>
                   </section>
                   <section className="documents-analysis-section">
-                    <h3>Possible regulation matches</h3>
+                    <h3>התאמה אפשרית לתקנות</h3>
                     <ul className="doc-guidance-list">
                       {(documentsPreview.linkedRegulations || []).length > 0 ? (
                         documentsPreview.linkedRegulations.map((item) => (
                           <li key={item.id}>
-                            {item.title} · עוצמת התאמה {documentEvidenceStrengthLabel(item.evidenceStrength)}
+                            <strong>{item.title}</strong>
+                            <small>
+                              {item.matchLevel === 'exact'
+                                ? 'התאמה מדויקת'
+                                : item.matchLevel === 'partial'
+                                  ? 'התאמה חלקית'
+                                  : 'התאמה אפשרית'}{' '}
+                              · עוצמת ראיה {documentEvidenceStrengthLabel(item.evidenceStrength)}
+                            </small>
                           </li>
                         ))
                       ) : (
@@ -8501,12 +8618,45 @@ function App() {
                     </ul>
                   </section>
                   <section className="documents-analysis-section">
-                    <h3>Evidence strength</h3>
+                    <h3>מה חסר כדי לחזק את התיק</h3>
+                    <ul className="doc-guidance-list">
+                      {documentListItems(
+                        [
+                          ...(Array.isArray(documentsPreview.missingEvidence) ? documentsPreview.missingEvidence : []),
+                          ...(Array.isArray(documentsPreview.linkedRegulations)
+                            ? documentsPreview.linkedRegulations.flatMap((item) => item.missingItems || [])
+                            : []),
+                        ],
+                        'לא זוהו כרגע חסרים מהותיים במסמך זה.',
+                      ).map((item, index) => (
+                        <li key={`${item}-${index}`}>{item}</li>
+                      ))}
+                    </ul>
+                  </section>
+                  <section className="documents-analysis-section">
+                    <h3>מה לבקש מהרופא בביקור הבא</h3>
+                    <ul className="doc-guidance-list">
+                      {documentListItems(
+                        documentsPreview.doctorPrepPrompts,
+                        'כרגע אין הנחיה ייעודית לרופא. אפשר להמשיך למפת הגוף או למשימות.',
+                      ).map((item, index) => (
+                        <li key={`${item}-${index}`}>{item}</li>
+                      ))}
+                    </ul>
+                  </section>
+                  <section className="documents-analysis-section">
+                    <h3>טקסט שחולץ מהמסמך</h3>
+                    <div className="documents-extracted-text">
+                      <p>{documentsPreview.documentText || 'עדיין לא נשמר טקסט שחולץ למסמך זה.'}</p>
+                    </div>
+                  </section>
+                  <section className="documents-analysis-section">
+                    <h3>חוזק הראיה במסמך</h3>
                     <p>{documentEvidenceStrengthLabel(documentsPreview.evidenceStrength)}</p>
                     <small>{documentUiStatusDescription(documentsPreview)}</small>
                   </section>
                   <section className="documents-analysis-section">
-                    <h3>Pipeline</h3>
+                    <h3>צינור עיבוד</h3>
                     <div className="documents-pipeline-list">
                       {documentPipelineSteps(documentsPreview).map((step) => (
                         <span key={step.id} className={`documents-pipeline-pill is-${step.state}`}>
@@ -8514,6 +8664,21 @@ function App() {
                         </span>
                       ))}
                     </div>
+                  </section>
+                  <section className="documents-analysis-section">
+                    <h3>משימות שנוצרו מהמסמך</h3>
+                    <ul className="doc-guidance-list">
+                      {(documentsPreview.linkedTasks || []).length > 0 ? (
+                        documentsPreview.linkedTasks.map((task) => (
+                          <li key={task.id}>
+                            <strong>{task.title}</strong>
+                            <small>{taskReasonText(task)}</small>
+                          </li>
+                        ))
+                      ) : (
+                        <li>אין משימות שנוצרו ישירות מהמסמך הזה.</li>
+                      )}
+                    </ul>
                   </section>
                   <section className="documents-analysis-section">
                     <h3>עריכת פרטי מסמך</h3>
@@ -8555,16 +8720,6 @@ function App() {
                         />
                       </label>
                     </div>
-                  </section>
-                  <section className="documents-analysis-section">
-                    <h3>משימות קשורות</h3>
-                    <ul className="doc-guidance-list">
-                      {(documentsPreview.linkedTasks || []).length > 0 ? (
-                        documentsPreview.linkedTasks.map((task) => <li key={task.id}>{task.title}</li>)
-                      ) : (
-                        <li>אין משימות שנוצרו ישירות מהמסמך הזה.</li>
-                      )}
-                    </ul>
                   </section>
                 </div>
                 <div className="wizard-actions">
@@ -8717,6 +8872,23 @@ function App() {
                         {documentScanResult.guidance?.quality?.label || '-'} ({documentScanResult.guidance?.quality?.score ?? 0}%)
                       </strong>
                     </p>
+                    <div className="documents-kv-grid">
+                      <small><strong>תחום רפואי:</strong> {documentListItems(documentScanResult.structuredData?.medicalDomains, 'טרם זוהה').join(' · ')}</small>
+                      <small><strong>איבר:</strong> {documentListItems(documentScanResult.structuredData?.bodyAreas, 'טרם זוהה').join(' · ')}</small>
+                      <small><strong>צד:</strong> {documentScanResult.structuredData?.laterality || 'לא זוהה'}</small>
+                      <small><strong>מוסד/מקור:</strong> {documentScanResult.structuredData?.providerName || documentScanResult.suggested?.source || 'לא זוהה'}</small>
+                    </div>
+                    {Array.isArray(documentScanResult.structuredData?.documentInsights) &&
+                    documentScanResult.structuredData.documentInsights.length > 0 ? (
+                      <>
+                        <p className="panel-label">מה זוהה במסמך</p>
+                        <ul className="doc-guidance-list">
+                          {documentScanResult.structuredData.documentInsights.slice(0, 4).map((item, idx) => (
+                            <li key={`${item}-${idx}`}>{item}</li>
+                          ))}
+                        </ul>
+                      </>
+                    ) : null}
                     {Array.isArray(documentScanResult.guidance?.missingEvidence) &&
                     documentScanResult.guidance.missingEvidence.length > 0 ? (
                       <>
@@ -8923,6 +9095,9 @@ function App() {
 
   function renderBodyMapPageSimple() {
     const selectedZone = selectedBodyZone
+    const reportedZonesCount = reportedBodyZones.length
+    const criticalZonesCount = reportedBodyZones.filter((zone) => zone.state === 'critical').length
+    const supportedZonesCount = reportedBodyZones.filter((zone) => zone.state === 'supported').length
     const selectedZoneRegulations =
       selectedZone && selectedZone.relatedRegulations.length > 0
         ? selectedZone.relatedRegulations
@@ -9216,16 +9391,45 @@ function App() {
       }
     }
 
+    function focusBodyMapAction() {
+      window.requestAnimationFrame(() => {
+        bodyMapReportCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    }
+
     return (
       <main className="app-shell premium-page-shell">
         <section className="bodymap-intelligence-page">
-          <div className="page-head-row">
-            <div>
-              <p className="auth-screen-chip">שלב 03</p>
-              <h1>מפת גוף</h1>
-              <p>סמן אזורי פגיעה, חבר אותם למסמכים ולתקנות, וראה מה חסר כדי לחזק את התיק.</p>
+          <section className="guided-primary-summary" aria-label="מצב מפת גוף">
+            <div className="guided-primary-summary-copy">
+              <span className="guided-primary-summary-kicker">מפת גוף</span>
+              <h1>מפת גוף: תיעוד כאב, מגבלה ותפקוד לאורך זמן</h1>
+              <p>
+                {criticalZonesCount > 0
+                  ? `יש כרגע ${criticalZonesCount} אזורי פגיעה עם פערים מהותיים שדורשים חיזוק במסמכים או בתיעוד.`
+                  : reportedZonesCount > 0
+                    ? `תועדו כבר ${reportedZonesCount} אזורי פגיעה, והשלב הבא הוא לוודא שלכל אזור יש תיאור תפקודי ומסמך תומך.`
+                    : 'עדיין לא תועדו אזורי פגיעה. התחלה מדויקת כאן תחזק את הרופא, המסמכים והוועדה בהמשך.'}
+              </p>
             </div>
-          </div>
+            <div className="guided-primary-summary-meta">
+              <article className="guided-primary-stat">
+                <strong>{reportedZonesCount}</strong>
+                <span>אזורים מתועדים</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{criticalZonesCount}</strong>
+                <span>חסרים קריטיים</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{supportedZonesCount}</strong>
+                <span>אזורים נתמכים</span>
+              </article>
+              <button type="button" className="auth-primary-cta guided-primary-cta" onClick={focusBodyMapAction}>
+                {selectedZone ? `המשך ל${selectedZone.label}` : 'המשך לתיעוד'}
+              </button>
+            </div>
+          </section>
 
           {bodyMapIsLoading ? (
             <section className="bodymap-loading-grid" aria-label="טעינת מפת גוף">
@@ -10197,6 +10401,7 @@ function App() {
       questions[0] ||
       null
     const primaryBlockingIssue = blockingIssues[0] || null
+    const officialResourceLinks = getOfficialResourceLinks(activeClaimTrack)
     const bodyMapReady = Boolean(prep.bodyMapReady || processState.bodyEntryCount > 0)
     const documentsReady = Boolean(prep.documentsReady || (Number(stats.analyzedDocuments || 0) > 0))
     const missingMedicalDocument = blockingIssues.some((item) =>
@@ -10818,8 +11023,8 @@ function App() {
                   )}
                 </div>
                 <div>
-                  <p className="panel-label">קישורים מהירים</p>
-                  <div className="committee-ai-actions">
+                  <p className="panel-label">קישורים ופעולות מהירות</p>
+                  <div className="committee-bottom-actions">
                     <button type="button" className="secondary" onClick={() => setActivePage('documents')}>
                       עבור למסמכים
                     </button>
@@ -10829,6 +11034,19 @@ function App() {
                     <button type="button" className="secondary" onClick={exportCommitteePackage}>
                       ייצא תיק
                     </button>
+                  </div>
+                  <div className="committee-resource-list" aria-label="מקורות רשמיים למסלול">
+                    {officialResourceLinks.slice(0, 4).map((link) => (
+                      <article key={link.id} className="committee-resource-item">
+                        <div>
+                          <strong>{link.title}</strong>
+                          <small>{link.description}</small>
+                        </div>
+                        <a href={link.url} target="_blank" rel="noreferrer" className="secondary">
+                          פתח מקור רשמי
+                        </a>
+                      </article>
+                    ))}
                   </div>
                   <p className="auth-muted">
                     עודכן לאחרונה: {prep.lastSyncedAt ? formatDateDisplay(prep.lastSyncedAt, '-') : '-'} ·
@@ -10911,55 +11129,51 @@ function App() {
       },
     ]
     const activeWizardStep = committeeWizardSteps.findIndex((step) => !step.complete)
+    const currentWizardStep = activeWizardStep >= 0 ? committeeWizardSteps[activeWizardStep] : committeeWizardSteps[committeeWizardSteps.length - 1]
 
     return (
       <main className="app-shell">
         <section className="auth-screen-card analysis-page committee-prep-page">
-          <div className="auth-screen-top">
-            <div>
-              <p className="auth-screen-chip">הכנה לוועדה</p>
-              <h1>מרכז הכנה לוועדה רפואית</h1>
-              <p className="auth-screen-subtitle">
-                צ׳ק-ליסט ביצוע אמיתי, התקדמות ברורה וחיבור ישיר לסימולציית AI.
+          <section className="guided-primary-summary" aria-label="מצב הכנה לוועדה">
+            <div className="guided-primary-summary-copy">
+              <span className="guided-primary-summary-kicker">הכנה לוועדה</span>
+              <h1>הכנה לוועדה: מצב מוכנות, חסמים והשלב הבא</h1>
+              <p>
+                {focusedTasks.length > 0
+                  ? `יש עוד ${focusedTasks.length} משימות פתוחות לפני הוועדה, והשלב הנוכחי הוא ${currentWizardStep?.title || 'המשך הכנה'}.`
+                  : currentWizardStep
+                    ? `השלב הנוכחי שלך הוא ${currentWizardStep.title}.`
+                    : 'הצ׳קליסט כמעט הושלם, והשלב הבא הוא תרגול וייצוא הסיכום לוועדה.'}
               </p>
             </div>
-            <div className="committee-prep-actions">
-              <button type="button" className="secondary" onClick={loadCommitteePrepData} disabled={committeePrepState.loading}>
-                {committeePrepState.loading ? 'מרענן...' : 'רענן סטטוס'}
+            <div className="guided-primary-summary-meta">
+              <article className="guided-primary-stat">
+                <strong className="ltr-num">{progressPercent}%</strong>
+                <span>מוכנות</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{focusedTasks.length}</strong>
+                <span>חסרים קריטיים</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{upcoming?.date ? formatDateDisplay(upcoming.date, '-') : '-'}</strong>
+                <span>ועדה קרובה</span>
+              </article>
+              <button
+                type="button"
+                className="auth-primary-cta guided-primary-cta"
+                onClick={() => {
+                  if (focusedTasks.length > 0) {
+                    setActivePage('tasks')
+                    return
+                  }
+                  void openSimulationMode('voice')
+                }}
+              >
+                {focusedTasks.length > 0 ? 'המשך למשימות' : 'המשך לתרגול עם AI'}
               </button>
             </div>
-          </div>
-
-          <div className="committee-prep-kpis">
-            <article className="committee-kpi-card">
-              <p className="panel-label">התקדמות צ׳ק-ליסט</p>
-              <strong className="ltr-num">{progressPercent}%</strong>
-              <p>
-                {checkedCount}/{checklist.length || 0} הושלמו
-              </p>
-            </article>
-            <article className="committee-kpi-card">
-              <p className="panel-label">מסלול</p>
-              <strong>{claimTrackLabel(activeClaimTrack)}</strong>
-              <p>תוכן והמלצות מסוננים למסלול הפעיל.</p>
-            </article>
-            <article className="committee-kpi-card">
-              <p className="panel-label">ועדה קרובה</p>
-              <strong>{upcoming?.date ? formatDateDisplay(upcoming.date, '-') : '-'}</strong>
-              <p>{upcoming?.location || 'טרם הוגדר מיקום ועדה'}</p>
-            </article>
-            <article className="committee-kpi-card">
-              <p className="panel-label">תרגולים שבוצעו</p>
-              <strong className="ltr-num">{practiceSessions.length}</strong>
-              <p>כולל ציון ומדדי תשובה.</p>
-            </article>
-          </div>
-
-          <div className="wizard-progress">
-            <div className="wizard-progress-track" aria-hidden="true">
-              <div className="wizard-progress-fill" style={{ width: `${progressPercent}%` }} />
-            </div>
-          </div>
+          </section>
 
           <section className="committee-wizard-grid" aria-label="שלבי הכנה לוועדה">
             {committeeWizardSteps.map((step, index) => (
@@ -11410,6 +11624,14 @@ function App() {
     const openTasksCount =
       Number(processState.caseState?.openTasksCount || 0) ||
       toArray(processState.tasks).filter((task) => !isTaskCompleted(task)).length
+    const rightsMainBlocker =
+      summary.openGapsCount > 0
+        ? `${summary.openGapsCount} פערים עדיין מחלישים את ההתאמה לתקנות`
+        : summary.supportingEvidenceCount === 0
+          ? 'עדיין חסר ביסוס מסמכי מספיק מול התקנות'
+          : summary.regulationsCount > 0
+            ? 'זוהו תקנות רלוונטיות והשלב הבא הוא חיזוק הראיות'
+            : 'עדיין לא זוהו תקנות רלוונטיות לתיק'
 
     function regulationStrengthClass(card) {
       const key = String(card?.evidenceStrength || '').trim().toLowerCase()
@@ -11512,47 +11734,33 @@ function App() {
     return (
       <main className="app-shell premium-page-shell">
         <section className="dashboard-home-page rights-refactor-page rights-intelligence-page">
-          <div className="page-head-row">
-            <div>
-              <h1>התאמה לתקנות</h1>
-              <p>כאן רואים מה התקנות הרלוונטיות, אבל הפעולות לביצוע מרוכזות במסך המשימות.</p>
+          <section className="guided-primary-summary" aria-label="מצב התאמה לתקנות">
+            <div className="guided-primary-summary-copy">
+              <span className="guided-primary-summary-kicker">התאמה לתקנות</span>
+              <h1>התאמה לתקנות: מה רלוונטי לתיק ומה עדיין חסר</h1>
+              <p>{rightsMainBlocker}</p>
             </div>
-            <div className="page-head-actions">
-              <button type="button" className="auth-primary-cta" onClick={() => void runAnalysis()}>
-                רענן התאמות
+            <div className="guided-primary-summary-meta">
+              <article className="guided-primary-stat">
+                <strong>{summary.regulationsCount}</strong>
+                <span>תקנות רלוונטיות</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{summary.openGapsCount}</strong>
+                <span>חסרים קריטיים</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{summary.supportingEvidenceCount}</strong>
+                <span>ראיות תומכות</span>
+              </article>
+              <button
+                type="button"
+                className="auth-primary-cta guided-primary-cta"
+                onClick={() => setActivePage(openTasksCount > 0 ? 'tasks' : summary.supportingEvidenceCount === 0 ? 'documents' : 'doctor-prep')}
+              >
+                {openTasksCount > 0 ? 'המשך למשימות' : summary.supportingEvidenceCount === 0 ? 'המשך למסמכים' : 'המשך להכנה לרופא'}
               </button>
             </div>
-          </div>
-
-          <section className="flow-guidance-strip">
-            <div className="flow-guidance-copy">
-              <strong>מה עושים מכאן</strong>
-              <p>
-                אם מצאת התאמה חלשה או מסמך חסר, הפעולה הבאה שלך היא לעבור ל־<strong>משימות</strong> ולהוציא רשימת הכנה
-                מסודרת לפני רופא או ועדה.
-              </p>
-            </div>
-            <button type="button" className="auth-primary-cta" onClick={() => setActivePage(openTasksCount > 0 ? 'tasks' : 'knowledge')}>
-              {openTasksCount > 0 ? `פתח משימות (${openTasksCount})` : 'פתח מרכז ידע'}
-            </button>
-          </section>
-
-          <section className="rights-summary-strip" aria-label="סיכום התאמה לתקנות">
-            <article className="rights-summary-pill">
-              <strong>{summary.regulationsCount}</strong>
-              <p>תקנות רלוונטיות</p>
-              <small>{summary.regulationsCount > 0 ? `${summary.regulationsCount} תקנות רלוונטיות` : 'טרם זוהו סעיפים רלוונטיים'}</small>
-            </article>
-            <article className="rights-summary-pill">
-              <strong>{summary.supportingEvidenceCount}</strong>
-              <p>ראיות תומכות</p>
-              <small>מסמכים רפואיים שמקושרים להתאמות התקנתיות</small>
-            </article>
-            <article className="rights-summary-pill">
-              <strong>{summary.openGapsCount}</strong>
-              <p>פערים פתוחים</p>
-              <small>נקודות שדורשות חיזוק כדי לייצב את ההתאמה לתקנות</small>
-            </article>
           </section>
 
           {regulationCards.length === 0 ? (
@@ -11930,46 +12138,10 @@ function App() {
                       <p className="knowledge-answer-lead">{knowledgeAssistant.plainAnswer}</p>
                     ) : null}
 
-                    <div className="knowledge-answer-chip-row">
-                      {knowledgeAssistant.officialSourceUrl ? (
-                        <span className="source-domain-chip">
-                          {uiText(currentLanguage, 'app.source')}: {formatOfficialSourceDomain(extractDomain(knowledgeAssistant.officialSourceUrl))}
-                        </span>
-                      ) : null}
-                      {knowledgeAssistant.matchType ? (
-                        <span className={`source-domain-chip is-${knowledgeMatchStateTone(knowledgeAssistant.matchType, knowledgeAssistant.evidenceState)}`}>
-                          {knowledgeMatchStateLabel(knowledgeAssistant.matchType, knowledgeAssistant.evidenceState, currentLanguage)}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="knowledge-answer-quick-card">
-                      <p>
-                        <strong>{uiText(currentLanguage, 'knowledge.whatItMeans')}:</strong>{' '}
-                        {knowledgeAssistant.whatItMeans ||
-                          knowledgeAssistant.plainAnswer ||
-                          (currentLanguage === 'en'
-                            ? 'The finding or right may be relevant to your track and case strength.'
-                            : 'הפגיעה או הזכות שנמצאה עשויה להיות רלוונטית למסלול ולחיזוק התיק.')}
-                      </p>
-                      <p>
-                        <strong>{uiText(currentLanguage, 'knowledge.whatMissing')}:</strong>{' '}
-                        {knowledgeAssistant.whatIsMissing ||
-                          knowledgeAssistant.requiredDocuments[0] ||
-                          (currentLanguage === 'en'
-                            ? 'No single missing item was identified, but you should review the required documents and conditions in the official source.'
-                            : 'לא זוהה חסר חד-משמעי, אבל כדאי לבדוק מסמכים ותנאים מעודכנים במקור הרשמי.')}
-                      </p>
-                      <p>
-                        <strong>{uiText(currentLanguage, 'knowledge.whatNext')}:</strong>{' '}
-                        {knowledgeAssistant.nextSteps[0] || (currentLanguage === 'en' ? 'Open the first official source and review the next step for your track.' : 'פתח את המקור הרשמי הראשון ובדוק מה הצעד הבא למסלול שלך.')}
-                      </p>
-                    </div>
-
                     <div className="knowledge-answer-grid">
                       <article className="knowledge-answer-card">
-                        <h4>{uiText(currentLanguage, 'knowledge.whyItMatters')}</h4>
-                        <p>{knowledgeAssistant.whyItMatters || knowledgeAssistant.whatItMeans || (currentLanguage === 'en' ? 'This official information may affect eligibility, medical support, or committee preparation.' : 'המידע שזוהה עשוי להשפיע על הזכאות, הביסוס הרפואי או ההכנה לוועדה.')}</p>
+                        <h4>{uiText(currentLanguage, 'knowledge.whatItMeans')}</h4>
+                        <p>{knowledgeAssistant.whatItMeans || knowledgeAssistant.plainAnswer || (currentLanguage === 'en' ? 'This official information may be relevant to your track, documents, or committee preparation.' : 'המידע הרשמי הזה עשוי להיות רלוונטי למסלול שלך, למסמכים החסרים או להכנה לוועדה.')}</p>
                       </article>
                       <article className="knowledge-answer-card">
                         <h4>{uiText(currentLanguage, 'knowledge.whatMissing')}</h4>
@@ -11982,6 +12154,10 @@ function App() {
                         ) : (
                           <p>{currentLanguage === 'en' ? 'No single missing item was identified from the official source. Review the required conditions and documents in the source.' : 'לא זוהה חסר חד-משמעי מתוך המקור הרשמי שנמצא. כדאי לעבור על התנאים והמסמכים הנדרשים במקור.'}</p>
                         )}
+                      </article>
+                      <article className="knowledge-answer-card">
+                        <h4>{uiText(currentLanguage, 'knowledge.whyItMatters')}</h4>
+                        <p>{knowledgeAssistant.whyItMatters || knowledgeAssistant.whatItMeans || (currentLanguage === 'en' ? 'This official information may affect eligibility, medical support, or committee preparation.' : 'המידע שזוהה עשוי להשפיע על הזכאות, הביסוס הרפואי או ההכנה לוועדה.')}</p>
                       </article>
                       <article className="knowledge-answer-card">
                         <h4>{uiText(currentLanguage, 'knowledge.whatCheck')}</h4>
@@ -12613,6 +12789,45 @@ function App() {
           : 'נמוך'
     const caseRiskTone =
       caseRiskLevel === 'גבוה' ? 'high' : caseRiskLevel === 'בינוני' ? 'medium' : 'low'
+    const officialResourceLinks = getOfficialResourceLinks(activeClaimTrack)
+    const committeeStats = committeePrepState.data?.stats || {}
+    const journeySteps = [
+      {
+        id: 'documents',
+        label: '01 מסמכים',
+        helper: Number(caseState.totalDocuments || processState.docCount || 0) > 0 ? `${caseState.totalDocuments || processState.docCount || 0} מסמכים בתיק` : 'העלה מסמך ראשון',
+        done: Number(caseState.totalDocuments || processState.docCount || 0) > 0,
+        active: Number(caseState.totalDocuments || processState.docCount || 0) === 0,
+      },
+      {
+        id: 'rights',
+        label: '02 מיפוי לתקנות',
+        helper: Number(caseState.strongMatchesCount || 0) > 0 ? `${caseState.strongMatchesCount || 0} התאמות חזקות` : 'ממתין להתאמות',
+        done: Number(caseState.strongMatchesCount || 0) > 0,
+        active: Number(caseState.totalDocuments || processState.docCount || 0) > 0 && Number(caseState.strongMatchesCount || 0) === 0,
+      },
+      {
+        id: 'body',
+        label: '03 תיעוד תסמינים',
+        helper: Number(processState.bodyEntryCount || 0) > 0 ? `${processState.bodyEntryCount} דיווחים נשמרו` : 'עדכן מפת גוף',
+        done: Number(processState.bodyEntryCount || 0) > 0,
+        active: Number(processState.totalDocuments || processState.docCount || 0) > 0 && Number(processState.bodyEntryCount || 0) === 0,
+      },
+      {
+        id: 'tasks',
+        label: '04 משימות',
+        helper: openTasks.length > 0 ? `${openTasks.length} משימות פתוחות` : 'אין כרגע משימות פתוחות',
+        done: Number(caseState.totalDocuments || processState.docCount || 0) > 0 && openTasks.length === 0,
+        active: openTasks.length > 0,
+      },
+      {
+        id: 'committeePrep',
+        label: '05 הכנה לוועדה',
+        helper: Number(committeeStats.generatedQuestions || 0) > 0 ? `${committeeStats.generatedQuestions} שאלות נוצרו` : 'טרם הופקה הכנה לוועדה',
+        done: Number(committeeStats.generatedQuestions || 0) > 0,
+        active: Number(caseState.totalDocuments || processState.docCount || 0) > 0 && Number(committeeStats.generatedQuestions || 0) === 0,
+      },
+    ]
 
     function handleDashboardPrimaryAction() {
       const route = nextAction?.route || 'documents'
@@ -12714,6 +12929,56 @@ function App() {
               ))}
               {criticalGaps.length === 0 ? <li>אין פערים קריטיים כרגע.</li> : null}
             </ul>
+          </section>
+
+          <section className="dashboard-guidance-grid" aria-label="מסלול עבודה וקישורים רשמיים">
+            <article className="dashboard-journey-card">
+              <div className="dashboard-section-head">
+                <h3>מסלול העבודה שלך</h3>
+              </div>
+              <p className="dashboard-inline-note">
+                מסלול פעיל: <strong>{claimTrackLabel(activeClaimTrack)}</strong> · המטרה היא להגיע מוכן לרופא ולוועדה, עם מסמכים חזקים, התאמות לתקנות ופערים סגורים.
+              </p>
+              <div className="dashboard-journey-grid">
+                {journeySteps.map((step) => (
+                  <button
+                    key={step.id}
+                    type="button"
+                    className={[
+                      'dashboard-journey-step',
+                      step.done ? 'is-done' : '',
+                      !step.done && step.active ? 'is-active' : '',
+                    ].filter(Boolean).join(' ')}
+                    onClick={() => setActivePage(step.id)}
+                  >
+                    <strong>{step.label}</strong>
+                    <span>{step.helper}</span>
+                  </button>
+                ))}
+              </div>
+            </article>
+
+            <article className="dashboard-section-card dashboard-links-card">
+              <div className="dashboard-section-head">
+                <h3>מקורות רשמיים שימושיים</h3>
+              </div>
+              <p className="dashboard-inline-note">
+                קישורים ציבוריים למסלול הפעיל שלך. בלי חיבור לחשבון האישי, רק למידע הרשמי שמסביר זכויות, ועדות ומסמכים.
+              </p>
+              <div className="dashboard-links-list">
+                {officialResourceLinks.slice(0, 4).map((link) => (
+                  <article key={link.id} className="dashboard-link-item">
+                    <div className="dashboard-link-copy">
+                      <strong>{link.title}</strong>
+                      <small>{link.description}</small>
+                    </div>
+                    <a href={link.url} target="_blank" rel="noreferrer" className="secondary dashboard-link-action">
+                      פתח מקור רשמי
+                    </a>
+                  </article>
+                ))}
+              </div>
+            </article>
           </section>
 
           <section className="dashboard-lower-grid">
@@ -12859,6 +13124,7 @@ function App() {
     const openTasksCount = groupedTasks.open.length + groupedTasks.inProgress.length
     const criticalTasksCount = filteredTasks.filter((task) => taskDisplayPriority(task) === 'critical').length
     const waitingForDocumentCount = filteredTasks.filter((task) => taskDisplayStatusKey(task) === 'waiting_for_document').length
+    const nextTask = groupedTasks.open[0] || groupedTasks.inProgress[0] || groupedTasks.completed[0] || null
 
     function openTaskSource(task) {
       if (task?.relatedDocumentId) {
@@ -12920,6 +13186,14 @@ function App() {
       }
     }
 
+    function handleTasksNextAction() {
+      if (nextTask) {
+        primaryTaskAction(nextTask).onClick()
+        return
+      }
+      setActivePage('doctor-prep')
+    }
+
     function renderTaskSection(title, helperText, tasks, key) {
       if (tasks.length === 0) return null
       return (
@@ -12935,7 +13209,6 @@ function App() {
                   <div className="task-action-head-copy">
                     <div className="task-title-row">
                       <strong>{task.title || 'משימה'}</strong>
-                      {isAiGeneratedTask(task) ? <span className="task-ai-badge">נוצר ע״י AI</span> : null}
                     </div>
                     <small>{task.shortDescription || taskActionText(task)}</small>
                   </div>
@@ -12979,33 +13252,33 @@ function App() {
     return (
       <main className="app-shell premium-page-shell">
         <section className="dashboard-home-page tasks-refactor-page tasks-intelligence-page">
-          <div className="page-head-row">
-            <div>
-              <h1>משימות</h1>
-              <p>זה המסך שמרכז מה חסר לך עכשיו כדי להתקדם נכון לפני רופא, ועדה או חיזוק תיק.</p>
-            </div>
-            <div className="page-head-actions">
-              <button
-                type="button"
-                className="auth-primary-cta"
-                onClick={() => void (openTasksCount > 0 ? exportPreparationOutput('doctor') : createTasksFromSystemRecommendation())}
-              >
-                {openTasksCount > 0 ? 'הוצא פלט לפני רופא' : 'רענן משימות לפי התיק'}
-              </button>
-            </div>
-          </div>
-
-          <section className="flow-guidance-strip">
-            <div className="flow-guidance-copy">
-              <strong>התמונה כרגע</strong>
+          <section className="guided-primary-summary" aria-label="מצב משימות">
+            <div className="guided-primary-summary-copy">
+              <span className="guided-primary-summary-kicker">משימות</span>
+              <h1>משימות: מה חסר עכשיו כדי להתקדם נכון</h1>
               <p>
-                יש לך <strong>{openTasksCount}</strong> משימות פעילות,
-                {criticalTasksCount > 0 ? ` מתוכן ${criticalTasksCount} קריטיות,` : ' '}
-                {waitingForDocumentCount > 0 ? `ו־${waitingForDocumentCount} שממתינות למסמך.` : ''}
-                {' '}אחרי שסוגרים את החשובות ביותר, אפשר להוציא תקציר מסודר לרופא.
+                {openTasksCount > 0
+                  ? `יש לך ${openTasksCount} משימות פעילות${criticalTasksCount > 0 ? `, מתוכן ${criticalTasksCount} קריטיות` : ''}${waitingForDocumentCount > 0 ? ` ו־${waitingForDocumentCount} ממתינות למסמך` : ''}.`
+                  : 'אין כרגע משימות פתוחות, והשלב הבא הוא להמשיך להכנה לרופא או לוועדה.'}
               </p>
             </div>
-            {renderActionMenu([{ label: 'רענן לפי התיק', onClick: () => void createTasksFromSystemRecommendation() }])}
+            <div className="guided-primary-summary-meta">
+              <article className="guided-primary-stat">
+                <strong>{openTasksCount}</strong>
+                <span>משימות פעילות</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{criticalTasksCount}</strong>
+                <span>קריטיות</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{waitingForDocumentCount}</strong>
+                <span>ממתינות למסמך</span>
+              </article>
+              <button type="button" className="auth-primary-cta guided-primary-cta" onClick={handleTasksNextAction}>
+                {nextTask ? 'המשך למשימה הבאה' : 'המשך להכנה לרופא'}
+              </button>
+            </div>
           </section>
 
           <section className="tasks-filter-bar">
@@ -13059,6 +13332,188 @@ function App() {
     )
   }
 
+  function renderDoctorPrepPage() {
+    const report = doctorPrepScreenData.report
+    const summary = report?.summary || {}
+    const selectedSpecialty = report?.selectedSpecialty || { label: 'רופא מטפל' }
+    const openTasks = Array.isArray(processState.tasks) ? processState.tasks.filter((task) => isTaskActionable(task)) : []
+
+    if (doctorPrepScreenData.empty) {
+      return (
+        <main className="app-shell premium-page-shell">
+          <section className="dashboard-home-page doctor-prep-page">
+            <div className="page-head-row">
+              <div>
+                <h1>הכנה לרופא</h1>
+                <p>כאן מרכזים מה צריך להגיד, מה חסר בתיעוד, ומה כדאי לבקש מהרופא בביקור הבא.</p>
+              </div>
+              <div className="page-head-actions">
+                <button type="button" className="auth-primary-cta" onClick={() => {
+                  setActivePage('documents')
+                  openDocumentUploadModal()
+                }}>
+                  העלה מסמך ראשון
+                </button>
+              </div>
+            </div>
+            <section className="empty-state-card">
+              <h3>עדיין אין מספיק מידע להכנה לרופא</h3>
+              <p>העלה מסמך רפואי או תעד סימפטומים במפת הגוף כדי שהמערכת תוכל לבנות דף הכנה אמיתי לביקור.</p>
+            </section>
+          </section>
+        </main>
+      )
+    }
+
+    return (
+      <main className="app-shell premium-page-shell">
+        <section className="dashboard-home-page doctor-prep-page">
+          <section className="guided-primary-summary" aria-label="הכנה לרופא">
+            <div className="guided-primary-summary-copy">
+              <span className="guided-primary-summary-kicker">הכנה לרופא</span>
+              <h1>הכנה לרופא: מה חשוב להגיד, מה חסר, ואיך לדייק את הביקור</h1>
+              <p>
+                {doctorPrepScreenData.missingItems[0]
+                  ? `החסם המרכזי כרגע: ${doctorPrepScreenData.missingItems[0]}.`
+                  : 'יש כבר בסיס טוב. עכשיו צריך לוודא שהרופא מתאר במפורש את המגבלה, החומרה וההשפעה התפקודית.'}
+              </p>
+            </div>
+            <div className="guided-primary-summary-meta">
+              <article className="guided-primary-stat">
+                <strong>{selectedSpecialty.label}</strong>
+                <span>רופא מומלץ</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{summary.periodLabel || doctorReportPeriodLabel(doctorReportPeriodDays)}</strong>
+                <span>טווח מעקב</span>
+              </article>
+              <article className="guided-primary-stat">
+                <strong>{doctorPrepScreenData.missingItems.length}</strong>
+                <span>פערים להשלמה</span>
+              </article>
+              <button type="button" className="auth-primary-cta guided-primary-cta" onClick={() => void exportPreparationOutput('doctor')}>
+                הוצא פלט לפני רופא
+              </button>
+            </div>
+          </section>
+
+          <section className="doctor-prep-controls">
+            <label>
+              סוג רופא
+              <select value={doctorReportSpecialty} onChange={(event) => setDoctorReportSpecialty(event.target.value)}>
+                <option value="auto">התאם אוטומטית</option>
+                {Object.values(DOCTOR_SPECIALTIES).map((specialty) => (
+                  <option key={specialty.id} value={specialty.id}>
+                    {specialty.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              טווח זמן
+              <select value={doctorReportPeriodDays} onChange={(event) => setDoctorReportPeriodDays(Number(event.target.value) || 30)}>
+                {DOCTOR_REPORT_PERIOD_OPTIONS.map((option) => (
+                  <option key={option.days} value={option.days}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </section>
+
+          <section className="doctor-prep-grid">
+            <article className="info-card doctor-prep-card">
+              <div className="doctor-prep-card-head">
+                <h2>מה חשוב להגיד לרופא</h2>
+                <p>נקודות שיגרמו למסמך הרפואי להיות מדויק וחזק יותר.</p>
+              </div>
+              <ul className="doctor-prep-list">
+                {(summary.focusBullets || []).map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
+                ))}
+              </ul>
+            </article>
+
+            <article className="info-card doctor-prep-card">
+              <div className="doctor-prep-card-head">
+                <h2>מה לבקש מהרופא לכתוב</h2>
+                <p>הנחיות ממוקדות למסמך הבא כדי שיתאים יותר טוב לתקנות ולתיק.</p>
+              </div>
+              <ul className="doctor-prep-list">
+                {doctorPrepScreenData.doctorPrompts.map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
+                ))}
+              </ul>
+            </article>
+
+            <article className="info-card doctor-prep-card">
+              <div className="doctor-prep-card-head">
+                <h2>מה חסר כרגע בתיק</h2>
+                <p>פערים שחשוב לסגור בביקור או במסמך הבא.</p>
+              </div>
+              <ul className="doctor-prep-list is-warning">
+                {doctorPrepScreenData.missingItems.map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
+                ))}
+              </ul>
+            </article>
+
+            <article className="info-card doctor-prep-card">
+              <div className="doctor-prep-card-head">
+                <h2>מה כבר מחזק את התיק</h2>
+                <p>מסמכים וסעיפי תקנה שכבר מייצרים בסיס טוב.</p>
+              </div>
+              <div className="doctor-prep-chip-wrap">
+                {doctorPrepScreenData.strongestDocuments.map((doc) => (
+                  <span key={doc.id} className="doctor-prep-chip">
+                    מסמך: {normalizeDocumentTitle(doc.title || doc.fileName)}
+                  </span>
+                ))}
+                {doctorPrepScreenData.strongRegulations.map((item) => (
+                  <span key={item.id} className="doctor-prep-chip is-primary">
+                    {item.regulationId || item.id}: {item.regulationTitle || item.domainLabel}
+                  </span>
+                ))}
+                {doctorPrepScreenData.strongestDocuments.length === 0 && doctorPrepScreenData.strongRegulations.length === 0 ? (
+                  <span className="doctor-prep-chip">עדיין אין עוגן חזק מספיק</span>
+                ) : null}
+              </div>
+            </article>
+          </section>
+
+          <section className="doctor-prep-grid">
+            <article className="info-card doctor-prep-card">
+              <div className="doctor-prep-card-head">
+                <h2>השפעה תפקודית שחשוב לתאר</h2>
+                <p>כך הרופא יבין לא רק מה כואב, אלא איך זה פוגע ביום־יום.</p>
+              </div>
+              <div className="doctor-prep-chip-wrap">
+                {doctorPrepScreenData.functionalSignals.map((item) => (
+                  <span key={item} className="doctor-prep-chip">{item}</span>
+                ))}
+                {doctorPrepScreenData.functionalSignals.length === 0 ? (
+                  <span className="doctor-prep-chip">עדיין אין תיאור תפקודי מספיק</span>
+                ) : null}
+              </div>
+            </article>
+
+            <article className="info-card doctor-prep-card">
+              <div className="doctor-prep-card-head">
+                <h2>איברים מובילים בשיח עם הרופא</h2>
+                <p>האיברים החוזרים ביותר בתיעוד שלך, כדי שלא תשכח מה קריטי להזכיר.</p>
+              </div>
+              <ul className="doctor-prep-list">
+                {(summary.topBodyParts || []).map((item) => (
+                  <li key={item.label}>{item.label} ({item.count})</li>
+                ))}
+              </ul>
+            </article>
+          </section>
+        </section>
+      </main>
+    )
+  }
+
   function renderFoldersPage() {
     const folderRows = documentsByFolder.length > 0 ? documentsByFolder : [{ id: 'general', name: 'כללי', count: 0, latestAt: '' }]
     return (
@@ -13095,44 +13550,6 @@ function App() {
           </section>
         </section>
       </main>
-    )
-  }
-
-  function renderAiInsightsPanel() {
-    const dashboard = dashboardState.data || {}
-    const alerts = Array.isArray(dashboard?.alerts) ? dashboard.alerts : []
-    const aiItems = [
-      alerts.find((item) => String(item.title || '').includes('חסר'))?.message,
-      analysisData.missingTasks[0]?.title ? `פער פתוח: ${analysisData.missingTasks[0].title}` : '',
-      processFlow.find((step) => !step.complete)?.missing,
-    ].filter(Boolean)
-    const primaryLabel = openTasksCount > 0
-      ? uiText(currentLanguage, 'sticky.openTasks')
-      : currentLanguage === 'en'
-        ? 'Open knowledge center'
-        : 'פתח מרכז ידע'
-    const secondaryLabel = currentLanguage === 'en' ? 'Continue to committee prep' : 'המשך להכנה לוועדה'
-
-    return (
-      <PremiumAiDock
-        title={currentLanguage === 'en' ? 'Smart guidance for this case' : 'הכוונה חכמה לתיק'}
-        subtitle={
-          currentLanguage === 'en'
-            ? 'The assistant tracks gaps, tasks, and committee readiness so you always know the next best move.'
-            : 'העוזר עוקב אחרי פערים, משימות ומוכנות לוועדה כדי שתמיד יהיה ברור מה הצעד הבא.'
-        }
-        items={aiItems}
-        primaryLabel={primaryLabel}
-        onPrimaryAction={() => {
-          if (openTasksCount > 0) {
-            setActivePage('tasks')
-            return
-          }
-          setActivePage('knowledge')
-        }}
-        secondaryLabel={secondaryLabel}
-        onSecondaryAction={() => setActivePage('committeePrep')}
-      />
     )
   }
 
@@ -13325,6 +13742,7 @@ function App() {
     if (activePage === 'documents') return renderDocumentsPage()
     if (activePage === 'pain') return renderBodyMapPageSimple()
     if (activePage === 'analysis') return renderAnalysisPage()
+    if (activePage === 'doctorPrep') return renderDoctorPrepPage()
     if (activePage === 'tasks') return renderTasksPage()
     if (activePage === 'process') return renderProcessPage()
     if (activePage === 'folders') return renderFoldersPage()
@@ -13394,52 +13812,13 @@ function App() {
     1,
     PORTAL_PAGES.findIndex((page) => page.id === navActivePage) + 1,
   )
-  const sidebarUserInitial = String(authUser?.name || '?').trim().charAt(0) || '?'
   const hasDocumentSync = Number(processState.docCount || 0) > 0
   const hasRegulationSync = Number(analysisData.engine?.mappedDocuments || 0) > 0
   const hasAiInsight = hasRegulationSync || analysisData.covered.length > 0 || analysisData.gray.length > 0
   const openTasksCount = Number(processState.openTaskCount || 0)
-  const authoritySyncLabel =
-    activeClaimTrack === 'idf'
-      ? currentLanguage === 'en'
-        ? 'Rehabilitation Department active'
-        : 'אגף השיקום פעיל'
-      : activeClaimTrack === 'btl'
-        ? currentLanguage === 'en'
-          ? 'National Insurance active'
-          : 'ביטוח לאומי פעיל'
-        : activeClaimTrack === 'both'
-          ? currentLanguage === 'en'
-            ? 'Rehabilitation Department + National Insurance'
-            : 'אגף השיקום + ביטוח לאומי'
-          : claimTrackLabel('not_started', currentLanguage)
-  const systemSyncItems = [
-    {
-      label: currentLanguage === 'en' ? 'Documents' : 'מסמכים',
-      value: hasDocumentSync ? (currentLanguage === 'en' ? `Synced (${processState.docCount})` : `מסונכרנים (${processState.docCount})`) : currentLanguage === 'en' ? 'Waiting for upload' : 'ממתין להעלאה',
-      tone: hasDocumentSync ? 'ok' : 'warn',
-    },
-    {
-      label: currentLanguage === 'en' ? 'Regulations' : 'תקנות',
-      value: hasRegulationSync ? (currentLanguage === 'en' ? 'Mapping active' : 'מיפוי פעיל') : currentLanguage === 'en' ? 'Waiting for mapping' : 'ממתין למיפוי',
-      tone: hasRegulationSync ? 'ok' : 'warn',
-    },
-    {
-      label: uiText(currentLanguage, 'app.track'),
-      value: authoritySyncLabel,
-      tone: activeClaimTrack === 'not_started' ? 'warn' : 'ok',
-    },
-    {
-      label: 'AI',
-      value: hasAiInsight ? (currentLanguage === 'en' ? 'Analysis complete' : 'ניתוח הושלם') : currentLanguage === 'en' ? 'Waiting for data' : 'ממתין לנתונים',
-      tone: hasAiInsight ? 'ok' : 'warn',
-    },
-    {
-      label: currentLanguage === 'en' ? 'Tasks' : 'משימות',
-      value: openTasksCount > 0 ? (currentLanguage === 'en' ? `${openTasksCount} open` : `${openTasksCount} פתוחות`) : currentLanguage === 'en' ? 'None open' : 'אין פתוחות',
-      tone: openTasksCount > 0 ? 'warn' : 'ok',
-    },
-  ]
+  const mobilePrimaryPages = PORTAL_PAGES.filter((page) =>
+    ['dashboard', 'documents', 'doctorPrep', 'tasks', 'committeePrep'].includes(page.id),
+  )
   const allCriticalGaps = Array.isArray(dashboard?.criticalGaps)
     ? dashboard.criticalGaps
     : Array.isArray(processState.gaps)
@@ -13471,11 +13850,25 @@ function App() {
         : `${criticalDocumentGapCount} מסמכים קריטיים`
       : criticalGapCount > 0
         ? currentLanguage === 'en'
-          ? `${criticalGapCount} open gaps`
+        ? `${criticalGapCount} open gaps`
           : `${criticalGapCount} פערים פתוחים`
         : currentLanguage === 'en'
           ? 'No critical gaps'
           : 'אין פערים קריטיים'
+  const mainBlockerLabel =
+    topMissingAlert?.message ||
+    topMissingAlert?.title ||
+    (criticalDocumentGapCount > 0
+      ? currentLanguage === 'en'
+        ? 'Critical supporting documents are still missing'
+        : 'עדיין חסרים מסמכים תומכים קריטיים'
+      : openTasksCount > 0
+        ? currentLanguage === 'en'
+          ? 'Recommended actions are still open'
+          : 'עדיין יש פעולות מומלצות פתוחות'
+        : currentLanguage === 'en'
+          ? 'The case is ready for the next guided step'
+          : 'התיק מוכן לשלב הבא בתהליך')
   const stickyCaseBarTitle =
     criticalDocumentGapCount > 0
       ? currentLanguage === 'en'
@@ -13485,10 +13878,65 @@ function App() {
         ? currentLanguage === 'en'
           ? `${openTasksCount} open actions are recommended before the next step`
           : `יש ${openTasksCount} פעולות פתוחות שמומלץ להשלים`
-        : currentLanguage === 'en'
+      : currentLanguage === 'en'
           ? 'The case is progressing. You can continue to the next step.'
           : 'התיק מתקדם. אפשר להמשיך לשלב הבא'
-
+  const committeeChecklist = Array.isArray(committeePrepState.data?.checklist)
+    ? committeePrepState.data.checklist
+    : []
+  const pendingCommitteeChecklistCount = committeeChecklist.filter((item) => !item?.checked).length
+  const sidebarStepMeta = {
+    dashboard: {
+      description: currentLanguage === 'en' ? 'Case overview and next action' : 'תמונת מצב מלאה והצעד הבא',
+      completed: readinessPercent > 0,
+      locked: false,
+    },
+    documents: {
+      description: currentLanguage === 'en' ? 'Upload, review, and organize medical evidence' : 'העלאה, סקירה ומיון של מסמכים רפואיים',
+      completed: hasDocumentSync,
+      locked: false,
+    },
+    analysis: {
+      description: currentLanguage === 'en' ? 'Extract findings and build case understanding' : 'חילוץ ממצאים והבנת תמונת התיק',
+      completed: hasAiInsight,
+      locked: !hasDocumentSync,
+    },
+    body: {
+      description: currentLanguage === 'en' ? 'Track symptoms, pain, and daily limitations' : 'תיעוד תסמינים, כאב ומגבלות תפקוד',
+      completed: Number(processState.bodyEntryCount || 0) > 0,
+      locked: !hasDocumentSync,
+    },
+    doctorPrep: {
+      description: currentLanguage === 'en' ? 'Prepare a structured summary before a visit' : 'סיכום מסודר לפני ביקור אצל רופא',
+      completed: Number(processState.bodyEntryCount || 0) >= 3 || hasDocumentSync,
+      locked: !hasDocumentSync && Number(processState.bodyEntryCount || 0) === 0,
+    },
+    rights: {
+      description: currentLanguage === 'en' ? 'Connect findings to regulation sections' : 'חיבור ממצאים לסעיפי תקנות רלוונטיים',
+      completed: hasRegulationSync,
+      locked: !hasDocumentSync,
+    },
+    tasks: {
+      description: currentLanguage === 'en' ? 'Close missing evidence and priority actions' : 'סגירת חסרים ופעולות שמחזקות את התיק',
+      completed: hasDocumentSync && openTasksCount === 0,
+      locked: !hasDocumentSync,
+    },
+    process: {
+      description: currentLanguage === 'en' ? 'Unified case status across all materials' : 'תמונת תיק מאוחדת מכל המסמכים והפערים',
+      completed: processCompletionPercent >= 50,
+      locked: !hasDocumentSync,
+    },
+    committeePrep: {
+      description: currentLanguage === 'en' ? 'Committee-ready answers and preparation flow' : 'הכנה מסודרת ותשובות מוכנות לוועדה',
+      completed: committeeChecklist.length > 0 && pendingCommitteeChecklistCount === 0,
+      locked: !hasDocumentSync,
+    },
+    knowledge: {
+      description: currentLanguage === 'en' ? 'Official sources and guided clarification' : 'מקורות רשמיים והכוונה ממוקדת למסלול',
+      completed: false,
+      locked: false,
+    },
+  }
   function handleStickyCaseBarAction() {
     if (criticalDocumentGapCount > 0) {
       setActivePage('documents')
@@ -13519,13 +13967,12 @@ function App() {
         <>
           {isCompactDevice ? (
             <>
-              <span>{uiText(currentLanguage, 'app.caseStatus')}: <strong>{caseStatus}</strong></span>
-              <span>{uiText(currentLanguage, 'sticky.readiness')}: <strong>{readinessPercent}%</strong></span>
+              <span>{uiText(currentLanguage, 'app.track')}: <strong>{claimTrackLabel(activeClaimTrack, currentLanguage)}</strong></span>
+              <span>{uiText(currentLanguage, 'app.lastUpdate')}: <strong>{lastUpdate}</strong></span>
             </>
           ) : (
             <>
               <span>{uiText(currentLanguage, 'app.track')}: <strong>{claimTrackLabel(activeClaimTrack, currentLanguage)}</strong></span>
-              <span>{uiText(currentLanguage, 'app.caseStatus')}: <strong>{caseStatus}</strong></span>
               <span>{uiText(currentLanguage, 'app.lastUpdate')}: <strong>{lastUpdate}</strong></span>
             </>
           )}
@@ -13590,7 +14037,6 @@ function App() {
           onClick={toggleNavDrawer}
         >
           <span className="premium-step-rail-chevron" aria-hidden="true">{navDrawerOpen ? '›' : '‹'}</span>
-          <span className="premium-step-rail-index">{String(activePagePosition).padStart(2, '0')}</span>
         </button>
       )}
       sidebar={(
@@ -13607,80 +14053,73 @@ function App() {
           onScroll={updateSidebarScrollIndicator}
         >
           <div className="premium-sidebar-head">
-            {sidebarCollapsedDesktop ? (
-              <strong className="premium-sidebar-mini-title">{uiText(currentLanguage, 'sidebar.caseShort')}</strong>
-            ) : (
-              <div className="premium-sidebar-head-copy">
-                <strong>{uiText(currentLanguage, 'sidebar.caseFlow')}</strong>
-                <small>{uiText(currentLanguage, 'sidebar.caseFlowHelper')}</small>
-              </div>
-            )}
-            <button type="button" className="premium-drawer-close" onClick={toggleNavDrawer}>
-              {navDrawerOpen ? uiText(currentLanguage, 'sidebar.collapse') : uiText(currentLanguage, 'sidebar.expand')}
-            </button>
-          </div>
-          <div className="premium-user-box">
-            <div className="premium-user-avatar" aria-hidden="true">
-              {sidebarUserInitial}
+            <div className="premium-sidebar-head-copy">
+              <strong>{uiText(currentLanguage, 'sidebar.caseFlow')}</strong>
+              <small>{mainBlockerLabel}</small>
             </div>
-            {!sidebarCollapsedDesktop ? (
-              <div className="app-user-meta">
-                <strong>{authUser.name}</strong>
-                <span>{authUser.email || uiText(currentLanguage, 'app.noEmail')}</span>
-              </div>
-            ) : null}
           </div>
 
-          {!sidebarCollapsedDesktop ? (
-            <section className="premium-sidebar-progress" aria-label={uiText(currentLanguage, 'sidebar.caseProgress')}>
-              <div className="premium-sidebar-progress-head">
-                <strong>{uiText(currentLanguage, 'sidebar.caseProgress')}</strong>
-                <span>{sidebarProgressPercent}%</span>
-              </div>
-              <div className="premium-sidebar-progress-track" aria-hidden="true">
-                <div className="premium-sidebar-progress-fill" style={{ width: `${sidebarProgressPercent}%` }} />
-              </div>
-              <p className="premium-sidebar-progress-meta">
-                {uiText(currentLanguage, 'sidebar.documents')} {processState.docCount || 0} · {uiText(currentLanguage, 'sidebar.bodyAreas')} {processState.bodyEntryCount || 0} · {uiText(currentLanguage, 'sidebar.matches')} {Number(processState.caseState?.strongMatchesCount || 0) + Number(processState.caseState?.weakMatchesCount || 0)} · {uiText(currentLanguage, 'sidebar.openTasks')} {Number(processState.caseState?.openTasksCount || 0)}
-              </p>
-            </section>
-          ) : null}
+          <section className="premium-sidebar-progress" aria-label={uiText(currentLanguage, 'sidebar.caseProgress')}>
+            <div className="premium-sidebar-progress-head">
+              <strong>{uiText(currentLanguage, 'sidebar.caseProgress')}</strong>
+              <span>{sidebarProgressPercent}%</span>
+            </div>
+            <div className="premium-sidebar-progress-track" aria-hidden="true">
+              <div className="premium-sidebar-progress-fill" style={{ width: `${sidebarProgressPercent}%` }} />
+            </div>
+            <p className="premium-sidebar-progress-meta">
+              {stickyMissingLabel} · {currentLanguage === 'en' ? 'Current step' : 'שלב נוכחי'}: {portalPageLabel(navActivePage, currentLanguage)}
+            </p>
+          </section>
 
           <nav className="premium-sidebar-nav">
             {PORTAL_PAGES.map((page, index) => (
               <div
                 key={page.id}
-                className={sidebarCollapsedDesktop ? 'premium-side-item has-tooltip' : 'premium-side-item'}
+                className={[
+                  sidebarCollapsedDesktop ? 'premium-side-item has-tooltip' : 'premium-side-item',
+                  sidebarStepMeta[page.id]?.completed ? 'is-complete' : '',
+                  sidebarStepMeta[page.id]?.locked ? 'is-locked' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
               >
                 <button
                   type="button"
-                  className={navActivePage === page.id ? 'premium-side-btn is-active' : 'premium-side-btn'}
+                  className={[
+                    navActivePage === page.id ? 'premium-side-btn is-active' : 'premium-side-btn',
+                    sidebarStepMeta[page.id]?.completed ? 'is-complete' : '',
+                    sidebarStepMeta[page.id]?.locked ? 'is-locked' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                   onClick={() => {
+                    if (sidebarStepMeta[page.id]?.locked) return
                     navigateToPage(page.id)
                   }}
+                  aria-disabled={sidebarStepMeta[page.id]?.locked ? 'true' : 'false'}
                   aria-label={portalPageLabel(page.id, currentLanguage)}
                 >
-                  {sidebarCollapsedDesktop ? (
-                    <>
-                      <span className="premium-side-icon" aria-hidden="true">
-                        <page.icon size={18} strokeWidth={2} />
+                  <span className="premium-side-rail-node" aria-hidden="true" />
+                  <span className="premium-side-icon" aria-hidden="true">
+                    <page.icon size={18} strokeWidth={2} />
+                  </span>
+                    <span className="premium-side-copy">
+                      <span className="premium-side-label-row">
+                        <span className="premium-side-label">{portalPageLabel(page.id, currentLanguage)}</span>
+                      {sidebarStepMeta[page.id]?.completed ? (
+                        <span className="premium-side-status-badge is-completed" aria-hidden="true">
+                          <CheckCircle2 size={14} strokeWidth={2} />
+                        </span>
+                        ) : null}
                       </span>
-                      <span aria-hidden="true" className="premium-side-index premium-side-index-compact">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span aria-hidden="true" className="premium-side-index">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
-                      <span className="premium-side-icon" aria-hidden="true">
-                        <page.icon size={18} strokeWidth={2} />
-                      </span>
-                      <span className="premium-side-label">{portalPageLabel(page.id, currentLanguage)}</span>
-                    </>
-                  )}
-                </button>
+                      {navActivePage === page.id ? (
+                        <span className="premium-side-description">
+                          {sidebarStepMeta[page.id]?.description}
+                        </span>
+                      ) : null}
+                    </span>
+                  </button>
                 {sidebarCollapsedDesktop ? (
                   <span className="premium-side-tooltip" role="tooltip">
                     {portalPageLabel(page.id, currentLanguage)}
@@ -13714,32 +14153,35 @@ function App() {
               <span className="sticky-case-status-pill is-missing">
                 <strong>{uiText(currentLanguage, 'sticky.missing')}:</strong> {stickyMissingLabel}
               </span>
-              <span className={`sticky-case-status-pill is-${stickyRiskKey}`}>
-                <strong>{uiText(currentLanguage, 'sticky.risk')}:</strong> {stickyRiskLabel}
-              </span>
             </div>
+            <p className="sticky-case-status-helper">{mainBlockerLabel}</p>
           </div>
           <button type="button" className="auth-primary-cta" onClick={handleStickyCaseBarAction}>
-            {criticalDocumentGapCount > 0 ? uiText(currentLanguage, 'sticky.uploadDocumentNow') : openTasksCount > 0 ? uiText(currentLanguage, 'sticky.openTasks') : uiText(currentLanguage, 'sticky.continueAnalysis')}
+            {currentLanguage === 'en' ? 'Continue' : 'המשך'}
           </button>
         </section>
       )}
-      alertBar={topMissingAlert ? (
-        <div className="premium-alert-bar">
-          <strong>התראה חכמה:</strong> {topMissingAlert.message || topMissingAlert.title}
-        </div>
-      ) : null}
-      syncBar={(
-        <div className="premium-sync-bar" aria-label="סטטוס סנכרון המערכת">
-          {systemSyncItems.map((item) => (
-            <span key={item.label} className={`premium-sync-pill is-${item.tone}`}>
-              <strong>{item.label}:</strong> {item.value}
-            </span>
+      alertBar={null}
+      syncBar={null}
+      guidance={null}
+      aiDock={null}
+      mobileNav={isCompactDevice ? (
+        <nav className="premium-mobile-nav" aria-label="ניווט מהיר">
+          {mobilePrimaryPages.map((page) => (
+            <button
+              key={page.id}
+              type="button"
+              className={navActivePage === page.id ? 'premium-mobile-nav-btn is-active' : 'premium-mobile-nav-btn'}
+              onClick={() => navigateToPage(page.id)}
+            >
+              <span className="premium-mobile-nav-icon" aria-hidden="true">
+                <page.icon size={18} strokeWidth={2} />
+              </span>
+              <span>{portalPageLabel(page.id, currentLanguage)}</span>
+            </button>
           ))}
-        </div>
-      )}
-      guidance={renderCaseGuidanceStrip()}
-      aiDock={renderAiInsightsPanel()}
+        </nav>
+      ) : null}
       footer={(
         <footer className="premium-footer">
           <p>© {new Date().getFullYear()} {APP_COPYRIGHT_OWNER}. {uiText(currentLanguage, 'app.copyright')}</p>

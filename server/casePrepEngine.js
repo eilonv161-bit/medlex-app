@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { searchLocalRegulation } from './nevoLocalRegulations.js'
 
 const RECENT_DOCUMENT_WINDOW_DAYS = 180
+const DOCUMENT_REVIEW_MIN_TEXT_LENGTH = 20
 const ACTIVITY_LIMIT = 160
 const SNAPSHOT_LIMIT = 40
 const EXECUTION_LOG_LIMIT = 240
@@ -48,6 +49,50 @@ const TASK_RULES = [
     triggerType: 'document_analysis_completed',
     actionType: 'create_task',
     actionPayload: { taskKey: 'request_functional_description' },
+    severity: 'medium',
+    isActive: true,
+  },
+  {
+    id: 'rule_document_requires_review',
+    key: 'document_requires_review',
+    name: 'מסמך דורש בדיקה',
+    description: 'כאשר המסמך לא קריא מספיק או דורש העלאה/בדיקה חוזרת לפני שאפשר להסתמך עליו.',
+    triggerType: 'document_analysis_completed',
+    actionType: 'create_task',
+    actionPayload: { taskKey: 'reupload_or_verify_document' },
+    severity: 'high',
+    isActive: true,
+  },
+  {
+    id: 'rule_document_missing_date',
+    key: 'document_missing_date',
+    name: 'חסר תאריך מסמך',
+    description: 'כאשר המסמך רלוונטי אך לא מופיע בו תאריך ברור שמאפשר להוכיח עדכניות.',
+    triggerType: 'document_analysis_completed',
+    actionType: 'create_task',
+    actionPayload: { taskKey: 'add_document_date' },
+    severity: 'medium',
+    isActive: true,
+  },
+  {
+    id: 'rule_document_missing_supporting_evidence',
+    key: 'document_missing_supporting_evidence',
+    name: 'חסר ביסוס במסמך',
+    description: 'כאשר המסמך זוהה כרלוונטי אך חסרים בו ממצאים או ניסוח שמחזקים את ההתאמה לתקנות.',
+    triggerType: 'document_analysis_completed',
+    actionType: 'create_task',
+    actionPayload: { taskKey: 'strengthen_document_evidence' },
+    severity: 'high',
+    isActive: true,
+  },
+  {
+    id: 'rule_official_source_requirement',
+    key: 'official_source_requirement',
+    name: 'דרישה ממקור רשמי',
+    description: 'כאשר מקור רשמי מצביע על חוסר או פעולה שיש להשלים בתיק.',
+    triggerType: 'official_knowledge_suggested',
+    actionType: 'create_task',
+    actionPayload: { taskKey: 'complete_official_requirement' },
     severity: 'medium',
     isActive: true,
   },
@@ -214,6 +259,40 @@ function deriveMissingRequiredDocuments(rule, documents = [], entries = []) {
   }
 
   return uniqStrings(missing)
+}
+
+function documentDisplayTitle(doc = {}) {
+  return (
+    normalizeString(doc.title) ||
+    normalizeString(doc.fileName) ||
+    normalizeString(doc.file?.originalName) ||
+    'מסמך רפואי'
+  )
+}
+
+function documentMissingEvidence(doc = {}) {
+  const structured = doc?.structuredData && typeof doc.structuredData === 'object' ? doc.structuredData : {}
+  return uniqStrings([
+    ...toArray(doc.missingEvidence),
+    ...toArray(structured.missingEvidence),
+  ])
+}
+
+function documentRequiresReview(doc = {}) {
+  const processingStatus = normalizeString(doc.processingStatus).toLowerCase()
+  const ocrStatus = normalizeString(doc.ocrStatus).toLowerCase()
+  const scanMethod = normalizeString(doc.scanMethod).toLowerCase()
+  const extractedText = normalizeString(doc.documentText || doc.extractedText)
+  const scanTextLength = Number(doc.scanTextLength || extractedText.length || 0)
+
+  if (processingStatus.includes('requires_review') || processingStatus.includes('review')) return true
+  if (ocrStatus === 'failed') return true
+  if (scanMethod.includes('failed') || scanMethod.includes('empty')) return true
+  return scanTextLength > 0 && scanTextLength < DOCUMENT_REVIEW_MIN_TEXT_LENGTH
+}
+
+function documentHasKnownDate(doc = {}) {
+  return Boolean(parseDate(doc.documentDate))
 }
 
 function regulationMatchLevel(evidenceStrength = 'weak', missingRequiredDocuments = []) {
@@ -427,12 +506,26 @@ function describeSourceType(sourceType) {
 }
 
 function relatedTextForDocument(doc = {}) {
+  const structured = doc?.structuredData && typeof doc.structuredData === 'object' ? doc.structuredData : {}
   return [
     doc.title,
     doc.category,
     doc.specialty,
     doc.summaryText,
     doc.findings,
+    doc.documentText,
+    doc.providerName,
+    doc.doctorName,
+    doc.laterality,
+    doc.severityLabel,
+    ...(toArray(doc.medicalDomains) || []),
+    ...(toArray(doc.diagnoses) || []),
+    ...(toArray(doc.symptoms) || []),
+    ...(toArray(doc.objectiveFindings) || []),
+    ...(toArray(doc.functionalImpact) || []),
+    ...(toArray(doc.doctorPrepPrompts) || []),
+    ...(toArray(structured.bodyAreas) || []),
+    ...(toArray(structured.documentInsights) || []),
     ...(toArray(doc.tags) || []),
   ]
     .filter(Boolean)
@@ -455,18 +548,31 @@ function relatedTextForBodyEntry(entry = {}) {
 function buildDocumentAnalyses(documents = []) {
   return documents.map((doc) => {
     const text = relatedTextForDocument(doc)
+    const structured = doc?.structuredData && typeof doc.structuredData === 'object' ? doc.structuredData : {}
     const domains = DOMAIN_RULES.filter(
       (rule) =>
         includesAny(text, rule.documentPatterns) ||
         includesAny(text, rule.functionalPatterns),
     ).map((rule) => rule.id)
-    const hasFunctionalDescription = DOMAIN_RULES.some((rule) => includesAny(text, rule.functionalPatterns))
+    const hasFunctionalDescription =
+      DOMAIN_RULES.some((rule) => includesAny(text, rule.functionalPatterns)) ||
+      toArray(doc.functionalImpact).length > 0 ||
+      toArray(structured.functionalImpact).length > 0
     return {
       id: normalizeString(doc.analysisId) || `analysis-${doc.id || randomUUID()}`,
       documentId: normalizeString(doc.id),
-      domains,
+      domains: uniqStrings([...domains, ...toArray(doc.medicalDomains), ...toArray(structured.medicalDomains)]),
       hasFunctionalDescription,
       evidenceText: text.slice(0, 1200),
+      bodyAreas: uniqStrings([...toArray(doc.bodyAreas), ...toArray(structured.bodyAreas)]),
+      diagnoses: uniqStrings([...toArray(doc.diagnoses), ...toArray(structured.diagnoses)]).slice(0, 6),
+      objectiveFindings: uniqStrings([
+        ...toArray(doc.objectiveFindings),
+        ...toArray(structured.objectiveFindings),
+      ]).slice(0, 6),
+      providerName: normalizeString(doc.providerName || structured.providerName),
+      doctorName: normalizeString(doc.doctorName || structured.doctorName),
+      laterality: normalizeString(doc.laterality || structured.laterality),
       analyzedAt: normalizeString(doc.updatedAt || doc.createdAt) || nowIso(),
       sourceType: 'internal_analysis',
     }
@@ -672,6 +778,63 @@ async function computeGaps(db) {
         createdByRuleId: 'rule_missing_functional_description',
       }),
     )
+  }
+
+  for (const doc of documents) {
+    const title = documentDisplayTitle(doc)
+    const relatedRegulationMatch = regulationMatches.find((match) => toArray(match.relatedDocumentIds).includes(doc.id))
+    const missingEvidence = documentMissingEvidence(doc)
+
+    if (documentRequiresReview(doc)) {
+      gaps.push(
+        buildGapBase({
+          key: 'document_requires_review',
+          title: `המסמך "${title}" דורש בדיקה`,
+          severity: 'high',
+          why: 'המערכת זיהתה שהמסמך לא קריא מספיק או שאין בו מספיק טקסט אמין כדי להסתמך עליו בבניית התיק.',
+          action: 'העלה/י סריקה חדה וברורה יותר או בדוק/י שהמסמך כולל את כל העמודים והטקסט קריא.',
+          sourceType: 'uploaded_document',
+          sourceReferenceIds: [doc.id],
+          relatedDocumentId: doc.id,
+          relatedRegulationId: relatedRegulationMatch?.regulationId || '',
+          createdByRuleId: 'rule_document_requires_review',
+        }),
+      )
+    }
+
+    if (!documentHasKnownDate(doc)) {
+      gaps.push(
+        buildGapBase({
+          key: 'document_missing_date',
+          title: `חסר תאריך ברור במסמך "${title}"`,
+          severity: 'medium',
+          why: 'ללא תאריך מלא קשה להוכיח רצף טיפולי ועדכניות רפואית, במיוחד לפני ועדה או ביקור רופא.',
+          action: 'נסה/י להעלות עותק שבו מופיע תאריך מלא או בקש/י מהרופא/המוסד מסמך עם תאריך בדיקה ברור.',
+          sourceType: 'uploaded_document',
+          sourceReferenceIds: [doc.id],
+          relatedDocumentId: doc.id,
+          relatedRegulationId: relatedRegulationMatch?.regulationId || '',
+          createdByRuleId: 'rule_document_missing_date',
+        }),
+      )
+    }
+
+    if (missingEvidence.length > 0) {
+      gaps.push(
+        buildGapBase({
+          key: 'document_missing_supporting_evidence',
+          title: `חסר חיזוק למסמך "${title}"`,
+          severity: missingEvidence.length >= 2 ? 'high' : 'medium',
+          why: 'המסמך זוהה כרלוונטי, אך חסרים בו פרטים רפואיים או תפקודיים שיכולים לחזק את ההתאמה לתקנות.',
+          action: `בביקור הבא בקש/י שיופיעו במפורש: ${missingEvidence.slice(0, 2).join(' / ')}.`,
+          sourceType: 'uploaded_document',
+          sourceReferenceIds: [doc.id],
+          relatedDocumentId: doc.id,
+          relatedRegulationId: relatedRegulationMatch?.regulationId || '',
+          createdByRuleId: 'rule_document_missing_supporting_evidence',
+        }),
+      )
+    }
   }
 
   for (const entry of activeBodyEntries.filter((item) => Number(item.severity || 0) >= 6)) {

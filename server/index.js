@@ -26,6 +26,9 @@ const __dirname = path.dirname(__filename)
 const projectRoot = path.resolve(__dirname, '..')
 const distPath = path.join(projectRoot, 'dist')
 const distIndexPath = path.join(distPath, 'index.html')
+const storageRoot = process.env.MEDLEX_STORAGE_ROOT
+  ? path.resolve(process.env.MEDLEX_STORAGE_ROOT)
+  : path.join(projectRoot, 'uploads')
 
 function getClientIp(req) {
   const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
@@ -104,6 +107,38 @@ app.get('/api/health', (_req, res) => {
     ok: true,
     service: 'maortry-api',
     timestamp: new Date().toISOString(),
+  })
+})
+
+app.get('/api/health/ready', async (_req, res) => {
+  const checks = {
+    api: true,
+    frontendDistReady: fs.existsSync(distPath) && fs.existsSync(distIndexPath),
+    storageRootConfigured: Boolean(storageRoot),
+    storageRootWritable: false,
+    publicAuthEnvConfigured: Boolean(
+      process.env.VITE_APP_URL && process.env.VITE_SUPABASE_URL && process.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+    ),
+    supabaseServerEnvConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY),
+    officialKnowledgeScheduler: true,
+    officialKnowledgeMode: isOfficialKnowledgeLayerEnabled() ? 'postgres' : 'local-store',
+  }
+
+  try {
+    fs.mkdirSync(storageRoot, { recursive: true })
+    fs.accessSync(storageRoot, fs.constants.R_OK | fs.constants.W_OK)
+    checks.storageRootWritable = true
+  } catch {
+    checks.storageRootWritable = false
+  }
+
+  const ok = checks.api && checks.frontendDistReady && checks.storageRootConfigured && checks.storageRootWritable
+
+  res.json({
+    ok,
+    service: 'maortry-api',
+    timestamp: new Date().toISOString(),
+    checks,
   })
 })
 

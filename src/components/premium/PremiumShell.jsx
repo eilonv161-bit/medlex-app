@@ -16,6 +16,7 @@ export default function PremiumShell({
   guidance,
   children,
   aiDock,
+  mobileNav,
   footer,
 }) {
   return (
@@ -28,8 +29,6 @@ export default function PremiumShell({
 
       <div className={layoutClassName}>
         {mobileBackdrop}
-        {stepRail}
-        {sidebar}
 
         <section className="premium-content">
           {topBar}
@@ -38,11 +37,14 @@ export default function PremiumShell({
           {guidance}
           {children}
         </section>
+
+        {stepRail}
+        {sidebar}
       </div>
 
       {aiDock}
+      {mobileNav}
       {footer}
     </div>
   )
 }
-
