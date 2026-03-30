@@ -1275,23 +1275,25 @@ export async function reindexOfficialKnowledge({
       }
     }
 
-    const removedPages = await markRemovedLocalKnowledgeSources(targetUrls, { crawlDate })
-    if (removedPages.length > 0) {
-      await updateOfficialKnowledgeDb((draft) => {
-        draft.crawlHistory = [
-          ...removedPages.map((item) => ({
-            id: randomUUID(),
-            url: item.url,
-            title: item.title,
-            sourceOrg: sourceOrgFromUrl(item.url),
-            changeType: 'removed',
-            status: 'removed',
-            crawlDate,
-          })),
-          ...toArray(draft.crawlHistory),
-        ].slice(0, 1000)
-        draft.generatedAt = crawlDate
-      })
+    if (!priorityOnly) {
+      const removedPages = await markRemovedLocalKnowledgeSources(targetUrls, { crawlDate })
+      if (removedPages.length > 0) {
+        await updateOfficialKnowledgeDb((draft) => {
+          draft.crawlHistory = [
+            ...removedPages.map((item) => ({
+              id: randomUUID(),
+              url: item.url,
+              title: item.title,
+              sourceOrg: sourceOrgFromUrl(item.url),
+              changeType: 'removed',
+              status: 'removed',
+              crawlDate,
+            })),
+            ...toArray(draft.crawlHistory),
+          ].slice(0, 1000)
+          draft.generatedAt = crawlDate
+        })
+      }
     }
 
     if (client) {
@@ -1679,7 +1681,12 @@ export async function startOfficialKnowledgeScheduler() {
   )
   schedulerIntervalMs = intervalMs
   prioritySchedulerIntervalMs = priorityIntervalMs
-  if (process.env.KNOWLEDGE_REINDEX_ON_START === '1') {
+  const db = await readOfficialKnowledgeDb().catch(() => null)
+  const activeSources = toArray(db?.sources).filter((source) => source && !source.removedAt)
+  const shouldBootstrapReindex =
+    activeSources.length === 0 || !normalizeWhitespace(db?.lastFullCrawlAt || db?.generatedAt)
+
+  if (shouldBootstrapReindex || process.env.KNOWLEDGE_REINDEX_ON_START === '1') {
     void reindexOfficialKnowledge({ forceRefresh: false, priorityOnly: false }).catch(() => null)
   }
   prioritySchedulerIntervalRef = setInterval(() => {

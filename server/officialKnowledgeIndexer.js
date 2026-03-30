@@ -1,4 +1,5 @@
 import { load as loadHtml } from 'cheerio'
+import { readOfficialKnowledgeDb } from './officialKnowledgeStore.js'
 
 const BTL_BASE = 'https://www.btl.gov.il'
 const GOV_BASE = 'https://www.gov.il'
@@ -208,6 +209,23 @@ function dedupeByUrl(items) {
     }
   }
   return [...map.values()]
+}
+
+function buildStoredIndexItems(db) {
+  const sources = Array.isArray(db?.sources) ? db.sources : []
+  return dedupeByUrl(
+    sources
+      .filter((source) => source && !source.removedAt && String(source.url || '').trim())
+      .map((source) => ({
+        id: source.id || makeId(source.sourceOrg || source.sourceAuthority || 'gov', source.url),
+        authority: source.sourceOrg || source.sourceAuthority || sourceOrgFromUrl(source.url),
+        title: normalizeSpace(source.title) || titleFromUrl(source.url),
+        url: source.url,
+        sourceType: 'official',
+        topic: normalizeSpace(source.pageType) || inferTopicFromUrl(source.url, source.sourceOrg || source.sourceAuthority),
+        verifiedAt: String(source.lastCheckedAt || source.pageUpdatedAt || source.crawlDate || nowIsoDate()).slice(0, 10),
+      })),
+  ).sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'he'))
 }
 
 function filterUsefulShikumUrl(url) {
@@ -475,6 +493,25 @@ export async function getOfficialKnowledgeIndex({
   limit = 120,
   forceRefresh = false,
 } = {}) {
+  if (!forceRefresh) {
+    try {
+      const db = await readOfficialKnowledgeDb()
+      const storedItems = buildStoredIndexItems(db)
+      if (storedItems.length > 0) {
+        cache.items = storedItems
+        cache.generatedAt = Date.parse(db.generatedAt || db.lastFullCrawlAt || '') || Date.now()
+        return {
+          items: searchItems(storedItems, query, limit),
+          generatedAt: db.generatedAt || db.lastFullCrawlAt || new Date(cache.generatedAt).toISOString(),
+          cached: true,
+          total: storedItems.length,
+        }
+      }
+    } catch {
+      // Fall through to in-memory cache or live crawl.
+    }
+  }
+
   const now = Date.now()
   if (!forceRefresh && cache.items.length > 0 && now - cache.generatedAt < CACHE_TTL_MS) {
     return {
