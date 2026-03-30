@@ -4568,7 +4568,64 @@ function buildStatusAwareKnowledgeQueries(question, context) {
     }
   }
 
+  for (const expansion of buildIntentBoostQueries(baseQuestion, context)) {
+    generated.add(expansion)
+  }
+
   return [...generated].map((item) => normalizeString(item)).filter(Boolean).slice(0, 8)
+}
+
+function buildIntentBoostQueries(question, context = {}) {
+  const normalizedQuestion = normalizeString(question)
+  const lower = normalizedQuestion.toLowerCase()
+  const track = normalizeClaimTrack(context?.claimTrack)
+  const expansions = []
+
+  if (/(רכב|ניידות|vehicle|mobility|נהיגה|אביזרי נהיגה|תג חניה|זכאות לרכב)/.test(lower)) {
+    if (track === 'btl') {
+      expansions.push(
+        `${normalizedQuestion} ביטוח לאומי ניידות`,
+        `${normalizedQuestion} גמלת ניידות`,
+        `${normalizedQuestion} ועדה רפואית לגודל רכב`,
+        `${normalizedQuestion} אביזרי נהיגה`,
+      )
+    } else if (track === 'idf') {
+      expansions.push(
+        `${normalizedQuestion} אגף השיקום רכב רפואי`,
+        `${normalizedQuestion} אגף השיקום ניידות`,
+        `${normalizedQuestion} אגף השיקום אביזרי נהיגה`,
+      )
+    } else {
+      expansions.push(
+        `${normalizedQuestion} ניידות`,
+        `${normalizedQuestion} רכב רפואי`,
+        `${normalizedQuestion} גמלת ניידות`,
+      )
+    }
+  }
+
+  if (/(ועדה|committee|ועדת)/.test(lower)) {
+    expansions.push(
+      `${normalizedQuestion} ועדה רפואית`,
+      `${normalizedQuestion} הכנה לוועדה`,
+    )
+  }
+
+  if (/(זכאות|eligibility|מגיע לי|מה מגיע)/.test(lower)) {
+    expansions.push(
+      `${normalizedQuestion} תנאי זכאות`,
+      `${normalizedQuestion} מסמכים נדרשים`,
+    )
+  }
+
+  if (/(טופס|form|בדיקה|mri|ct|emg|חוות דעת|סיכום רפואי)/.test(lower)) {
+    expansions.push(
+      `${normalizedQuestion} מסמכים נדרשים`,
+      `${normalizedQuestion} בדיקות נדרשות`,
+    )
+  }
+
+  return uniqStrings(expansions).slice(0, 6)
 }
 
 function scoreOfficialHitForUserContext(item = {}, questionTokens = [], context = {}) {
@@ -4760,9 +4817,33 @@ function buildSimpleOfficialAnswer({
   summary = '',
   claimTrackLabel = '',
   sourceLabel = '',
+  claimTrack = '',
   language = 'he',
 } = {}) {
   const normalizedLanguage = normalizeResponseLanguage(language)
+  const intent = detectKnowledgeIntent(question)
+  const normalizedTrack = normalizeClaimTrack(claimTrack)
+
+  if (intent === 'vehicle') {
+    if (normalizedLanguage === 'en') {
+      if (normalizedTrack === 'btl') {
+        return 'This question is mainly about mobility rights through National Insurance, such as a mobility allowance, vehicle benefits, driving accessories, or a parking badge.'
+      }
+      if (normalizedTrack === 'idf') {
+        return 'This question is mainly about rehabilitation transportation rights through the Ministry of Defense, such as a medical vehicle, mobility support, or driving accessories.'
+      }
+      return 'This question is mainly about mobility and vehicle rights, such as mobility benefits, vehicle adaptations, driving accessories, or a parking badge.'
+    }
+
+    if (normalizedTrack === 'btl') {
+      return 'השאלה שלך נוגעת בעיקר לזכויות ניידות דרך ביטוח לאומי, כמו גמלת ניידות, זכאות לרכב, אביזרי נהיגה או תג חניה.'
+    }
+    if (normalizedTrack === 'idf') {
+      return 'השאלה שלך נוגעת בעיקר לזכויות תחבורה ורכב דרך אגף השיקום, כמו רכב רפואי, ניידות, אביזרי נהיגה או התאמות מתאימות.'
+    }
+    return 'השאלה שלך נוגעת בעיקר לזכויות רכב וניידות, כמו ניידות, התאמות רכב, אביזרי נהיגה או תג חניה.'
+  }
+
   if (summary) return takeLeadingSentence(summary, normalizedLanguage === 'en' ? 260 : 220)
   if (topHit) {
     return normalizedLanguage === 'en'
@@ -4772,6 +4853,44 @@ function buildSimpleOfficialAnswer({
   return normalizedLanguage === 'en'
     ? `No direct official answer was found yet. MEDLEX will show the closest official sources and what to check next.`
     : 'לא נמצאה כרגע תשובה רשמית ישירה. MEDLEX יציג את המקורות הרשמיים הקרובים ביותר ומה כדאי לבדוק עכשיו.'
+}
+
+function buildSimpleWhatItMeans({
+  topHit = null,
+  question = '',
+  claimTrack = '',
+  sourceLabel = '',
+  language = 'he',
+} = {}) {
+  const normalizedLanguage = normalizeResponseLanguage(language)
+  const intent = detectKnowledgeIntent(question)
+  const normalizedTrack = normalizeClaimTrack(claimTrack)
+
+  if (intent === 'vehicle') {
+    if (normalizedLanguage === 'en') {
+      return normalizedTrack === 'btl'
+        ? 'In practice, this means you should check whether your medical condition can support a mobility claim and which committee, forms, and tests National Insurance expects.'
+        : normalizedTrack === 'idf'
+          ? 'In practice, this means you should check whether your injury can support transportation or medical vehicle assistance through the Rehabilitation Department, and what documents are needed.'
+          : 'In practice, this means you should clarify whether the issue is mobility, a medical vehicle, driving accessories, or a parking badge, and which track handles it.'
+    }
+
+    return normalizedTrack === 'btl'
+      ? 'בפועל זה אומר שכדאי לבדוק אם המצב הרפואי שלך תומך בתביעת ניידות, ואיזו ועדה, טפסים ובדיקות ביטוח לאומי דורש.'
+      : normalizedTrack === 'idf'
+        ? 'בפועל זה אומר שכדאי לבדוק אם הפגיעה שלך יכולה לתמוך בסיוע תחבורתי או רכב רפואי דרך אגף השיקום, ואילו מסמכים צריך לצרף.'
+        : 'בפועל זה אומר שכדאי לדייק אם מדובר בניידות, רכב רפואי, אביזרי נהיגה או תג חניה, ואיזה מסלול מטפל בזה.'
+  }
+
+  if (topHit) {
+    return normalizedLanguage === 'en'
+      ? `The identified information comes from ${sourceLabel} and helps clarify which conditions, documents, or official steps matter for the active track.`
+      : `המידע שזוהה מגיע מ${sourceLabel} ויכול לכוון את המשתמש מה לבדוק ואיזה מסמכים או תנאים רלוונטיים למסלול הפעיל.`
+  }
+
+  return normalizedLanguage === 'en'
+    ? 'Refine the question with a body area, committee type, form, or benefit type to focus the official search.'
+    : 'כדאי לדייק איבר, סוג ועדה, טופס או מסלול כדי למקד את החיפוש למקור הרשמי המתאים.'
 }
 
 function buildKnowledgeMissingList({
@@ -4913,15 +5032,16 @@ function buildStructuredKnowledgeResponse({
     summary,
     claimTrackLabel: context?.claimTrackLabel || mapClaimTrackLabel(claimTrack),
     sourceLabel,
+    claimTrack,
     language: normalizedLanguage,
   })
-  const whatItMeans = topHit
-    ? normalizedLanguage === 'en'
-      ? `The identified information comes from ${sourceLabel} and helps clarify which conditions, documents, or official steps matter for the active track.`
-      : `המידע שזוהה מגיע מ${sourceLabel} ויכול לכוון את המשתמש מה לבדוק ואיזה מסמכים או תנאים רלוונטיים למסלול הפעיל.`
-    : normalizedLanguage === 'en'
-      ? 'Refine the question with a body area, committee type, form, or benefit type to focus the official search.'
-      : 'כדאי לדייק איבר, סוג ועדה, טופס או מסלול כדי למקד את החיפוש למקור הרשמי המתאים.'
+  const whatItMeans = buildSimpleWhatItMeans({
+    topHit,
+    question,
+    claimTrack,
+    sourceLabel,
+    language: normalizedLanguage,
+  })
   const whyItMatters = topHit
     ? normalizedLanguage === 'en'
       ? regulationReference
