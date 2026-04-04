@@ -492,6 +492,7 @@ export async function getOfficialKnowledgeIndex({
   query = '',
   limit = 120,
   forceRefresh = false,
+  liveFallback = false,
 } = {}) {
   if (!forceRefresh) {
     try {
@@ -519,6 +520,15 @@ export async function getOfficialKnowledgeIndex({
       generatedAt: new Date(cache.generatedAt).toISOString(),
       cached: true,
       total: cache.items.length,
+    }
+  }
+
+  if (!forceRefresh && !liveFallback) {
+    return {
+      items: [],
+      generatedAt: '',
+      cached: true,
+      total: 0,
     }
   }
 

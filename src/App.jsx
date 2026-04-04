@@ -3262,6 +3262,7 @@ function App() {
     evidenceState: '',
     officialSourceUrl: '',
     regulationReference: '',
+    routeResolution: null,
     sources: [],
     sourcePolicy: null,
   })
@@ -4949,13 +4950,26 @@ function App() {
   const sidebarCollapsedDesktop = !navDrawerOpen && !isMobileSidebarViewport
 
   async function apiFetch(path, options = {}) {
+    const { timeoutMs = 15000, ...restOptions } = options
     const headers = new Headers(options.headers || {})
     if (authUser?.id) headers.set('x-case-prep-user-id', authUser.id)
-    if (options.body && !headers.has('Content-Type') && !(options.body instanceof FormData)) {
+    if (restOptions.body && !headers.has('Content-Type') && !(restOptions.body instanceof FormData)) {
       headers.set('Content-Type', 'application/json')
     }
 
-    const response = await fetch(path, { ...options, headers })
+    const controller = new AbortController()
+    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs)
+    let response
+    try {
+      response = await fetch(path, { ...restOptions, headers, signal: controller.signal })
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new Error(JSON.stringify({ error: 'timeout', message: 'הבקשה לקחה יותר מדי זמן. נסה שוב בעוד רגע.' }))
+      }
+      throw error
+    } finally {
+      window.clearTimeout(timeoutId)
+    }
     if (!response.ok) {
       const text = await response.text()
       throw new Error(text || `HTTP ${response.status}`)
@@ -6669,12 +6683,13 @@ function App() {
       }
       const officialSearchLimit = normalizedQuery.trim() ? 260 : 140
       const [contactsResult, sourcesResult, officialSearch, caseSearchResult] = await Promise.all([
-        apiFetch(`/api/contacts-info?claimTrack=${encodeURIComponent(claimTrack)}`),
-        apiFetch(`/api/knowledge/external-sources?claimTrack=${encodeURIComponent(claimTrack)}`),
+        apiFetch(`/api/contacts-info?claimTrack=${encodeURIComponent(claimTrack)}`, { timeoutMs: 7000 }),
+        apiFetch(`/api/knowledge/external-sources?claimTrack=${encodeURIComponent(claimTrack)}`, { timeoutMs: 7000 }),
         apiFetch(
           `/api/knowledge/official-index?q=${encodeURIComponent(normalizedQuery)}&limit=${officialSearchLimit}&claimTrack=${encodeURIComponent(claimTrack)}`,
+          { timeoutMs: 7000 },
         ).catch(() => ({ items: [] })),
-        apiFetch(`/api/search?q=${encodeURIComponent(normalizedQuery)}`).catch(() => ({ groups: {} })),
+        apiFetch(`/api/search?q=${encodeURIComponent(normalizedQuery)}`, { timeoutMs: 7000 }).catch(() => ({ groups: {} })),
       ])
 
       const officialResults = Array.isArray(officialSearch?.items)
@@ -6751,12 +6766,14 @@ function App() {
       evidenceState: '',
       officialSourceUrl: '',
       regulationReference: '',
+      routeResolution: null,
       sources: [],
       sourcePolicy: null,
     })
     try {
       const answer = await apiFetch('/api/knowledge/ask', {
         method: 'POST',
+        timeoutMs: 8000,
         body: JSON.stringify({
           question,
           claimTrack: activeClaimTrack,
@@ -6784,6 +6801,7 @@ function App() {
         evidenceState: String(answer?.evidence_state || '').trim().toLowerCase(),
         officialSourceUrl: String(answer?.official_source || '').trim(),
         regulationReference: String(answer?.regulation_reference || '').trim(),
+        routeResolution: answer?.route_resolution || null,
         sources: Array.isArray(answer?.sources) ? answer.sources : [],
         sourcePolicy: answer?.sourcePolicy || null,
       })
@@ -6808,6 +6826,7 @@ function App() {
         evidenceState: '',
         officialSourceUrl: '',
         regulationReference: '',
+        routeResolution: null,
         sources: [],
         sourcePolicy: null,
       })
@@ -6817,7 +6836,7 @@ function App() {
   async function runKnowledgeQuery(queryText) {
     const q = String(queryText || '').trim()
     if (!q) return
-    await Promise.all([loadKnowledgeBase(q), askKnowledgeQuestion(q)])
+    await Promise.allSettled([loadKnowledgeBase(q), askKnowledgeQuestion(q)])
   }
 
   async function submitKnowledgeQuery(queryText) {
@@ -10314,6 +10333,7 @@ function App() {
         <main className="app-shell premium-page-shell">
           <section className="dashboard-home-page analysis-refactor-page">
             <section className="analysis-empty-state">
+              <span className="guided-primary-summary-kicker">ניתוח מסמכים</span>
               <h1>לא הצלחנו להשלים את ניתוח המסמכים</h1>
               <p>{analysisData.error}</p>
               <button type="button" className="auth-primary-cta" onClick={() => void runAnalysis()}>
@@ -10330,6 +10350,7 @@ function App() {
         <main className="app-shell premium-page-shell">
           <section className="dashboard-home-page analysis-refactor-page">
             <section className="analysis-empty-state">
+              <span className="guided-primary-summary-kicker">ניתוח מסמכים</span>
               <h1>עדיין אין ניתוח זמין</h1>
               <p>העלה מסמכים רפואיים כדי שהמערכת תוכל לזהות ממצאים ולנתח את חוזק התיק</p>
               <button type="button" className="auth-primary-cta" onClick={() => setActivePage('documents')}>
@@ -12284,6 +12305,11 @@ function App() {
                         <h3>{formatKnowledgeSourceTitle(knowledgeAssistant.title || (currentLanguage === 'en' ? 'Official answer' : 'מענה רשמי'))}</h3>
                       </div>
                       <div className="knowledge-answer-meta-chips">
+                        {knowledgeAssistant.routeResolution?.finalLabel ? (
+                          <span className="knowledge-answer-authority">
+                            מסלול: {knowledgeAssistant.routeResolution.finalLabel}
+                          </span>
+                        ) : null}
                         {knowledgeAssistant.authority ? (
                           <span className="knowledge-answer-authority">{knowledgeAssistant.authority}</span>
                         ) : null}
@@ -12300,6 +12326,12 @@ function App() {
 
                     {knowledgeAssistant.plainAnswer ? (
                       <p className="knowledge-answer-lead">{knowledgeAssistant.plainAnswer}</p>
+                    ) : null}
+
+                    {knowledgeAssistant.routeResolution?.needsClarification ? (
+                      <p className="knowledge-policy-note">
+                        כדי לדייק עוד יותר, כדאי לציין אם השאלה היא על אגף השיקום או על ביטוח לאומי.
+                      </p>
                     ) : null}
 
                     <div className="knowledge-answer-grid">
@@ -14036,37 +14068,37 @@ function App() {
     analysis: {
       description: currentLanguage === 'en' ? 'Extract findings and build case understanding' : 'חילוץ ממצאים והבנת תמונת התיק',
       completed: hasAiInsight,
-      locked: !hasDocumentSync,
+      locked: false,
     },
     body: {
       description: currentLanguage === 'en' ? 'Track symptoms, pain, and daily limitations' : 'תיעוד תסמינים, כאב ומגבלות תפקוד',
       completed: Number(processState.bodyEntryCount || 0) > 0,
-      locked: !hasDocumentSync,
+      locked: false,
     },
     doctorPrep: {
       description: currentLanguage === 'en' ? 'Prepare a structured summary before a visit' : 'סיכום מסודר לפני ביקור אצל רופא',
       completed: Number(processState.bodyEntryCount || 0) >= 3 || hasDocumentSync,
-      locked: !hasDocumentSync && Number(processState.bodyEntryCount || 0) === 0,
+      locked: false,
     },
     rights: {
       description: currentLanguage === 'en' ? 'Connect findings to regulation sections' : 'חיבור ממצאים לסעיפי תקנות רלוונטיים',
       completed: hasRegulationSync,
-      locked: !hasDocumentSync,
+      locked: false,
     },
     tasks: {
       description: currentLanguage === 'en' ? 'Close missing evidence and priority actions' : 'סגירת חסרים ופעולות שמחזקות את התיק',
       completed: hasDocumentSync && openTasksCount === 0,
-      locked: !hasDocumentSync,
+      locked: false,
     },
     process: {
       description: currentLanguage === 'en' ? 'Unified case status across all materials' : 'תמונת תיק מאוחדת מכל המסמכים והפערים',
       completed: processCompletionPercent >= 50,
-      locked: !hasDocumentSync,
+      locked: false,
     },
     committeePrep: {
       description: currentLanguage === 'en' ? 'Committee-ready answers and preparation flow' : 'הכנה מסודרת ותשובות מוכנות לוועדה',
       completed: committeeChecklist.length > 0 && pendingCommitteeChecklistCount === 0,
-      locked: !hasDocumentSync,
+      locked: false,
     },
     knowledge: {
       description: currentLanguage === 'en' ? 'Official sources and guided clarification' : 'מקורות רשמיים והכוונה ממוקדת למסלול',

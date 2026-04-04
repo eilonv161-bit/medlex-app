@@ -2770,6 +2770,91 @@ async function createTaskSupabase(req, payload) {
   return mapTaskRowToLocal(throwIfSupabaseError(inserted, 'insert task'))
 }
 
+async function createDocumentLocal(req, payload, fileInfo = null, activityDescription = '') {
+  let created = null
+  await mutateComputedCasePrepState(req, 'document_uploaded', (draft) => {
+    created = {
+      id: randomUUID(),
+      ...payload,
+      file: fileInfo,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    }
+    draft.documents.unshift(created)
+    draft.activityLog = [
+      {
+        id: randomUUID(),
+        type: 'document_uploaded',
+        title: 'נותח מסמך חדש',
+        description: activityDescription || created.title || 'מסמך רפואי',
+        relatedDocumentId: created.id,
+        sourceTransparency: 'מקור: מסמך שהועלה',
+        createdAt: nowIso(),
+      },
+      {
+        id: randomUUID(),
+        type: 'ocr_completed',
+        title: 'הושלם OCR למסמך',
+        description: activityDescription || created.title || 'מסמך רפואי',
+        relatedDocumentId: created.id,
+        sourceTransparency: 'מקור: מסמך שהועלה',
+        createdAt: nowIso(),
+      },
+      {
+        id: randomUUID(),
+        type: 'ai_analysis_completed',
+        title: 'הושלם ניתוח AI למסמך',
+        description: activityDescription || created.title || 'מסמך רפואי',
+        relatedDocumentId: created.id,
+        sourceTransparency: 'מבוסס על ניתוח פנימי בלבד',
+        createdAt: nowIso(),
+      },
+      ...(Array.isArray(draft.activityLog) ? draft.activityLog : []),
+    ].slice(0, 160)
+  })
+  return created
+}
+
+async function createBodyEntryLocal(req, payload) {
+  let created = null
+  await mutateComputedCasePrepState(req, 'body_map_entry_added', (draft) => {
+    created = {
+      id: randomUUID(),
+      ...payload,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    }
+    draft.bodyJournal.unshift(created)
+    draft.activityLog = [
+      {
+        id: randomUUID(),
+        type: 'body_map_entry_added',
+        title: 'עודכן דיווח במפת הגוף',
+        description: `${created.bodyPart || 'אזור גוף'} · ${created.symptomType || 'סימפטום'} · עוצמה ${created.severity || 0}/10`,
+        relatedBodyMapEntryId: created.id,
+        sourceTransparency: 'מקור: דיווח במפת גוף',
+        createdAt: nowIso(),
+      },
+      ...(Array.isArray(draft.activityLog) ? draft.activityLog : []),
+    ].slice(0, 160)
+  })
+  return created
+}
+
+async function createTaskLocal(req, payload) {
+  let created = null
+  await mutateComputedCasePrepState(req, 'manual_recheck', (draft) => {
+    created = {
+      id: randomUUID(),
+      ...payload,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    }
+    draft.tasks.unshift(created)
+  })
+  return serializeTaskForClient(created)
+}
+
 async function updateTaskSupabase(req, id, patch) {
   const ownerUserId = getCasePrepOwnerUserId(req)
   const currentQ = await supabaseAdmin
@@ -4366,6 +4451,28 @@ function resolveClaimTrackFromRequest(req, db) {
   return resolveClaimTrackFromDb(db)
 }
 
+function inferClaimTrackFromQuestion(question = '') {
+  const text = normalizeString(question).toLowerCase()
+  if (!text) return 'not_started'
+
+  const mentionsIdf =
+    /(אגף השיקום|משרד הביטחון|קצין תגמולים|נכה צה\"?ל|נכי צה\"?ל|פצוע צה\"?ל|משהב\"ט|נפגע שירות)/.test(text)
+  const mentionsBtl =
+    /(ביטוח לאומי|נכות כללית|נפגעי עבודה|שירותים מיוחדים|שר\"?מ|קצבת ניידות|גמלת ניידות|קצבת נכות)/.test(text)
+
+  if (mentionsIdf && mentionsBtl) return 'both'
+  if (mentionsIdf) return 'idf'
+  if (mentionsBtl) return 'btl'
+  return 'not_started'
+}
+
+function resolveKnowledgeClaimTrack(baseTrack = 'not_started', question = '') {
+  const inferredTrack = inferClaimTrackFromQuestion(question)
+  if (inferredTrack === 'idf' || inferredTrack === 'btl') return inferredTrack
+
+  return normalizeClaimTrack(baseTrack)
+}
+
 function isRightRelevantToTrack(authorities = [], claimTrack = 'not_started') {
   if (claimTrack === 'not_started' || claimTrack === 'both') return true
   return authorities.includes(claimTrack)
@@ -4658,6 +4765,8 @@ function scoreOfficialHitForUserContext(item = {}, questionTokens = [], context 
   const topic = normalizeString(item?.topic).toLowerCase()
   const url = normalizeString(item?.url).toLowerCase()
   const processStage = normalizeString(context?.processStage)
+  const intent = detectKnowledgeIntent(toArray(questionTokens).join(' '))
+  const title = normalizeString(item?.title).toLowerCase()
 
   if (processStage === 'before_first_committee' && /medical_committees|committee_preparation|ועדה/.test(`${topic} ${url}`)) {
     score += 9
@@ -4670,6 +4779,17 @@ function scoreOfficialHitForUserContext(item = {}, questionTokens = [], context 
   }
   if (context?.claimTrack === 'idf' && /shikum\.mod\.gov\.il|mod\.gov\.il/.test(url)) score += 4
   if (context?.claimTrack === 'btl' && /btl\.gov\.il/.test(url)) score += 4
+
+  if (intent === 'vehicle') {
+    if (/ניידות|רכב|vehicle|mobility|driving|אביזרי נהיגה|parking|תג חניה/.test(`${title} ${topic} ${url}`)) score += 12
+    if (/committee|ועדה/.test(`${title} ${topic}`) && !/ניידות|רכב|vehicle|mobility/.test(`${title} ${topic} ${url}`)) score -= 4
+  }
+  if (intent === 'appeal') {
+    if (/ערעור|ערר|appeal/.test(`${title} ${topic} ${url}`)) score += 12
+    if (/dictionary|מילון/.test(`${title} ${topic}`)) score -= 8
+  }
+  if (intent === 'committee' && /committee|ועדה/.test(`${title} ${topic} ${url}`)) score += 10
+  if (isWeakKnowledgeTitle(title)) score -= 10
 
   return score
 }
@@ -4920,6 +5040,10 @@ function isWeakKnowledgeTitle(title = '') {
     'medical care',
     'services',
     'service',
+    'dictionary',
+    'glossary',
+    'מקור רשמי',
+    'מידע רשמי',
     'home',
     'overview',
     'general information',
@@ -5173,6 +5297,20 @@ function buildStructuredKnowledgeResponse({
     regulation_reference: regulationReference,
     match_type: matchType,
     evidence_state: evidenceState,
+  }
+}
+
+async function withKnowledgeTimeout(task, timeoutMs = 6000, fallbackValue = null) {
+  let timer = null
+  try {
+    return await Promise.race([
+      task(),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(fallbackValue), timeoutMs)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }
 
@@ -6355,20 +6493,33 @@ router.post('/knowledge/ask', async (req, res) => {
   if (!question) return res.status(400).json({ error: 'question is required' })
 
   const db = await readCasePrepState(req)
-  const claimTrack = resolveClaimTrackFromRequest(req, db)
+  const requestedClaimTrack = resolveClaimTrackFromRequest(req, db)
+  const claimTrack = hasProvidedClaimTrack(req)
+    ? normalizeClaimTrack(requestedClaimTrack)
+    : resolveKnowledgeClaimTrack(requestedClaimTrack, question)
   const strictOfficial = req.body?.strictOfficial !== false
   const responseLanguage = normalizeResponseLanguage(req.body?.language)
   const userContext = buildKnowledgeUserContext(db, claimTrack)
+  const inferredTrack = inferClaimTrackFromQuestion(question)
+  const needsTrackClarification =
+    normalizeClaimTrack(requestedClaimTrack) === 'not_started' &&
+    normalizeClaimTrack(inferredTrack) === 'not_started'
   const tokens = tokenizeQuestion(question)
   const searchQueries = buildStatusAwareKnowledgeQueries(question, userContext)
   const [officialIndexGroups, officialExpandedGroups] = await Promise.all([
     Promise.all(
       searchQueries.map((queryText) =>
-        getOfficialKnowledgeIndex({ query: queryText, limit: 220 }).catch(() => ({ items: [], total: 0 })),
+        withKnowledgeTimeout(
+          () => getOfficialKnowledgeIndex({ query: queryText, limit: 80 }).catch(() => ({ items: [], total: 0 })),
+          4500,
+          { items: [], total: 0 },
+        ),
       ),
     ),
     Promise.all(
-      searchQueries.map((queryText) => getExpandedOfficialIndexResults(queryText, 220, false).catch(() => [])),
+      searchQueries.map((queryText) =>
+        withKnowledgeTimeout(() => getExpandedOfficialIndexResults(queryText, 80, false).catch(() => []), 5000, []),
+      ),
     ),
   ])
   const officialIndex = {
@@ -6378,12 +6529,20 @@ router.post('/knowledge/ask', async (req, res) => {
   const officialExpandedIndex = officialExpandedGroups.flatMap((entry) => toArray(entry))
   const officialSearchGroups = await Promise.all(
     searchQueries.map((queryText) =>
-      searchOfficialKnowledge({ query: queryText, limit: 24 }).catch(() => ({ items: [], sourcePolicy: {} })),
+      withKnowledgeTimeout(
+        () => searchOfficialKnowledge({ query: queryText, limit: 12 }).catch(() => ({ items: [], sourcePolicy: {} })),
+        5000,
+        { items: [], sourcePolicy: {} },
+      ),
     ),
   )
   const localRegulationGroups = await Promise.all(
     searchQueries.map((queryText) =>
-      searchLocalRegulation(queryText, { limit: 2 }).catch(() => ({ results: [] })),
+      withKnowledgeTimeout(
+        () => searchLocalRegulation(queryText, { limit: 2 }).catch(() => ({ results: [] })),
+        3500,
+        { results: [] },
+      ),
     ),
   )
   const officialSearchHits = officialSearchGroups.flatMap((entry) => toArray(entry?.items))
@@ -6443,7 +6602,11 @@ router.post('/knowledge/ask', async (req, res) => {
 
     const fallbackRegulationGroups = await Promise.all(
       fallbackRegulationQueries.map((queryText) =>
-        searchLocalRegulation(queryText, { limit: 1 }).catch(() => ({ results: [] })),
+        withKnowledgeTimeout(
+          () => searchLocalRegulation(queryText, { limit: 1 }).catch(() => ({ results: [] })),
+          3000,
+          { results: [] },
+        ),
       ),
     )
 
@@ -6576,8 +6739,17 @@ router.post('/knowledge/ask', async (req, res) => {
 
   res.json({
     question,
+    requestedClaimTrack,
+    inferredClaimTrack: inferredTrack,
     claimTrack,
     claimTrackLabel: mapClaimTrackLabel(claimTrack),
+    route_resolution: {
+      requested: normalizeClaimTrack(requestedClaimTrack),
+      inferredFromQuestion: normalizeClaimTrack(inferredTrack),
+      final: claimTrack,
+      finalLabel: mapClaimTrackLabel(claimTrack),
+      needsClarification: needsTrackClarification,
+    },
     userContext: {
       claimTrack: userContext.claimTrack,
       claimTrackLabel: userContext.claimTrackLabel,
@@ -6695,51 +6867,17 @@ router.post('/documents', async (req, res) => {
     structuredData,
   }
   if (isCasePrepSupabaseEnabled()) {
-    const created = await createDocumentSupabase(req, enrichedPayload, null)
-    return res.status(201).json({ ...created, ai })
+    try {
+      const created = await createDocumentSupabase(req, enrichedPayload, null)
+      return res.status(201).json({ ...created, ai })
+    } catch (error) {
+      if (!isRecoverableSupabaseWriteError(error)) throw error
+      const created = await createDocumentLocal(req, enrichedPayload, null, enrichedPayload.title || 'מסמך רפואי')
+      return res.status(201).json({ ...created, ai, persistence: 'local_fallback' })
+    }
   }
 
-  let created = null
-  await mutateComputedCasePrepState(req, 'document_uploaded', (draft) => {
-    created = {
-      id: randomUUID(),
-      ...enrichedPayload,
-      file: null,
-      createdAt: nowIso(),
-      updatedAt: nowIso(),
-    }
-    draft.documents.unshift(created)
-    draft.activityLog = [
-      {
-        id: randomUUID(),
-        type: 'document_uploaded',
-        title: 'נותח מסמך חדש',
-        description: created.title || 'מסמך רפואי',
-        relatedDocumentId: created.id,
-        sourceTransparency: 'מקור: מסמך שהועלה',
-        createdAt: nowIso(),
-      },
-      {
-        id: randomUUID(),
-        type: 'ocr_completed',
-        title: 'הושלם OCR למסמך',
-        description: created.title || 'מסמך רפואי',
-        relatedDocumentId: created.id,
-        sourceTransparency: 'מקור: מסמך שהועלה',
-        createdAt: nowIso(),
-      },
-      {
-        id: randomUUID(),
-        type: 'ai_analysis_completed',
-        title: 'הושלם ניתוח AI למסמך',
-        description: created.title || 'מסמך רפואי',
-        relatedDocumentId: created.id,
-        sourceTransparency: 'מבוסס על ניתוח פנימי בלבד',
-        createdAt: nowIso(),
-      },
-      ...(Array.isArray(draft.activityLog) ? draft.activityLog : []),
-    ].slice(0, 160)
-  })
+  const created = await createDocumentLocal(req, enrichedPayload, null, enrichedPayload.title || 'מסמך רפואי')
   return res.status(201).json({ ...created, ai })
 })
 
@@ -6936,9 +7074,7 @@ router.post('/documents/upload', upload.single('file'), async (req, res) => {
   }
 
   if (isCasePrepSupabaseEnabled()) {
-    const created = await createDocumentSupabase(
-      req,
-      {
+    const documentPayload = {
         ...payload,
         userId: ownerUserId,
         caseId: payload.caseId || 'default-case',
@@ -6979,17 +7115,29 @@ router.post('/documents/upload', upload.single('file'), async (req, res) => {
         doctorPrepPrompts: toArray(structuredData.doctorPrepPrompts),
         missingEvidence: toArray(structuredData.missingEvidence),
         structuredData,
-      },
-      fileInfo,
-    )
-    const officialKnowledgeTasks = await persistOfficialKnowledgeTasks(req, auto?.officialKnowledge?.generatedTasks || [])
-    return res.status(201).json({
-      ...created,
-      ai: auto.ai,
-      auto,
-      relatedOfficialInformation: auto?.officialKnowledge?.relatedOfficialInformation || [],
-      generatedOfficialTasks: officialKnowledgeTasks,
-    })
+      }
+    try {
+      const created = await createDocumentSupabase(req, documentPayload, fileInfo)
+      const officialKnowledgeTasks = await persistOfficialKnowledgeTasks(req, auto?.officialKnowledge?.generatedTasks || [])
+      return res.status(201).json({
+        ...created,
+        ai: auto.ai,
+        auto,
+        relatedOfficialInformation: auto?.officialKnowledge?.relatedOfficialInformation || [],
+        generatedOfficialTasks: officialKnowledgeTasks,
+      })
+    } catch (error) {
+      if (!isRecoverableSupabaseWriteError(error)) throw error
+      const created = await createDocumentLocal(req, documentPayload, fileInfo, title || req.file.originalname || 'מסמך רפואי')
+      return res.status(201).json({
+        ...created,
+        ai: auto.ai,
+        auto,
+        relatedOfficialInformation: auto?.officialKnowledge?.relatedOfficialInformation || [],
+        generatedOfficialTasks: [],
+        persistence: 'local_fallback',
+      })
+    }
   }
 
   let created = null
@@ -7114,33 +7262,17 @@ router.post('/body-journal', async (req, res) => {
     return res.status(400).json({ error: 'symptomType is required' })
   }
   if (isCasePrepSupabaseEnabled()) {
-    const created = await createBodyEntrySupabase(req, payload)
-    return res.status(201).json(created)
+    try {
+      const created = await createBodyEntrySupabase(req, payload)
+      return res.status(201).json(created)
+    } catch (error) {
+      if (!isRecoverableSupabaseWriteError(error)) throw error
+      const created = await createBodyEntryLocal(req, payload)
+      return res.status(201).json({ ...created, persistence: 'local_fallback' })
+    }
   }
 
-  let created = null
-  await mutateComputedCasePrepState(req, 'body_map_entry_added', (draft) => {
-    created = {
-      id: randomUUID(),
-      ...payload,
-      createdAt: nowIso(),
-      updatedAt: nowIso(),
-    }
-    draft.bodyJournal.unshift(created)
-    draft.activityLog = [
-      {
-        id: randomUUID(),
-        type: 'body_map_entry_added',
-        title: 'עודכן דיווח במפת הגוף',
-        description: `${created.bodyPart || 'אזור גוף'} · ${created.symptomType || 'סימפטום'} · עוצמה ${created.severity || 0}/10`,
-        relatedBodyMapEntryId: created.id,
-        sourceTransparency: 'מקור: דיווח במפת גוף',
-        createdAt: nowIso(),
-      },
-      ...(Array.isArray(draft.activityLog) ? draft.activityLog : []),
-    ].slice(0, 160)
-  })
-
+  const created = await createBodyEntryLocal(req, payload)
   return res.status(201).json(created)
 })
 
@@ -7212,20 +7344,17 @@ router.post('/tasks', async (req, res) => {
     return res.status(400).json({ error: 'title is required' })
   }
   if (isCasePrepSupabaseEnabled()) {
-    const created = await createTaskSupabase(req, payload)
-    return res.status(201).json(created)
-  }
-  let created = null
-  await mutateComputedCasePrepState(req, 'manual_recheck', (draft) => {
-    created = {
-      id: randomUUID(),
-      ...payload,
-      createdAt: nowIso(),
-      updatedAt: nowIso(),
+    try {
+      const created = await createTaskSupabase(req, payload)
+      return res.status(201).json(created)
+    } catch (error) {
+      if (!isRecoverableSupabaseWriteError(error)) throw error
+      const created = await createTaskLocal(req, payload)
+      return res.status(201).json({ ...created, persistence: 'local_fallback' })
     }
-    draft.tasks.unshift(created)
-  })
-  res.status(201).json(serializeTaskForClient(created))
+  }
+  const created = await createTaskLocal(req, payload)
+  res.status(201).json(created)
 })
 
 router.patch('/tasks/:id', async (req, res) => {
@@ -7392,9 +7521,9 @@ function shortDate(value) {
 }
 
 function mapClaimTrackLabel(claimTrack) {
-  if (claimTrack === 'idf') return 'משרד הביטחון'
+  if (claimTrack === 'idf') return 'אגף השיקום'
   if (claimTrack === 'btl') return 'ביטוח לאומי'
-  if (claimTrack === 'both') return 'משרד הביטחון וביטוח לאומי'
+  if (claimTrack === 'both') return 'אגף השיקום וביטוח לאומי'
   return 'טרם נבחר מסלול'
 }
 
