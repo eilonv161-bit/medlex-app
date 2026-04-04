@@ -4518,6 +4518,7 @@ function App() {
       specialtyChoice: doctorReportSpecialty,
     })
     const summary = report?.summary || {}
+    const selectedSpecialty = report?.selectedSpecialty || { label: 'רופא מטפל' }
 
     const doctorPrompts = uniqueStringList([
       ...documents.flatMap((doc) => (Array.isArray(doc.doctorPrepPrompts) ? doc.doctorPrepPrompts : [])),
@@ -4566,7 +4567,7 @@ function App() {
     ].filter(Boolean)
 
     const speakToDoctor = uniqueStringList([
-      ...summary.focusBullets,
+      ...(Array.isArray(summary.focusBullets) ? summary.focusBullets : []),
       summary.topSymptoms?.length
         ? `חשוב להסביר שהתסמינים המרכזיים הם ${summary.topSymptoms.map((item) => item.label).slice(0, 3).join(', ')} ולא רק לומר "כואב לי".`
         : '',
