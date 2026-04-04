@@ -120,6 +120,22 @@ const HOTSPOT_STYLE_OVERRIDES = {
 
 const BODY_MAP_SYMPTOM_TAGS = ['כאב', 'נימול', 'חולשה', 'הגבלה', 'נפיחות', 'תחושת שריפה', 'רדימות']
 const BODY_MAP_ONSET_OPTIONS = ['מיד לאחר האירוע', 'ימים לאחר האירוע', 'שבועות לאחר האירוע', 'כרוני']
+const BODY_MAP_FREQUENCY_OPTIONS = ['יומי', 'מספר פעמים ביום', 'מספר פעמים בשבוע', 'לסירוגין']
+const BODY_MAP_IMPACT_OPTIONS = ['משפיע על עבודה', 'משפיע על תפקוד יומיומי', 'משפיע על שינה']
+
+function symptomSuggestionsForZone(zone) {
+  const label = String(zone?.label || '')
+  if (/ברך/.test(label)) return ['כאב', 'נוקשות', 'חוסר יציבות', 'נפיחות', 'הגבלה בתנועה', 'חולשה']
+  if (/גב/.test(label)) return ['כאב מקרין', 'הגבלה בכיפוף', 'התכווצות שרירים', 'כאב כרוני', 'הגבלה ביציבה']
+  if (/כתף/.test(label)) return ['הגבלת טווח תנועה', 'כאב בהרמה', 'חולשה', 'סימנים עצביים']
+  if (/צוואר/.test(label)) return ['כאב מקרין', 'נוקשות', 'סחרחורת', 'נימול', 'הגבלה בסיבוב']
+  if (/יד|אמה|מרפק|כף יד|אצבע/.test(label)) return ['נימול', 'חולשה', 'תחושת שריפה', 'הגבלת אחיזה', 'כאב']
+  if (/ירך|שוק|רגל|קרסול|כף רגל/.test(label)) return ['כאב', 'חולשה', 'הגבלה בהליכה', 'נפיחות', 'חוסר יציבות']
+  if (/חזה|בטן/.test(label)) return ['כאב', 'רגישות', 'החמרה במאמץ', 'קושי בנשימה']
+  if (/אגן/.test(label)) return ['כאב', 'הגבלה בישיבה', 'הגבלה בעמידה', 'כאב מקרין']
+  if (/ראש/.test(label)) return ['כאב', 'סחרחורת', 'לחץ', 'רגישות', 'החמרה בריכוז']
+  return ['כאב', 'הגבלה בתנועה', 'חולשה', 'נימול', 'כאב כרוני']
+}
 
 const BODY_ZONE_DEFINITIONS = [
   {
@@ -608,8 +624,8 @@ const UI_TRANSLATIONS = {
       headline: 'מחזקים את התיק הרפואי שלך בצורה חכמה, מסודרת ומבוססת',
       subtitle: 'המערכת מנתחת מסמכים רפואיים, מזהה פערים, מחברת לתקנות ומכינה אותך נכון לוועדה.',
       startWithGoogle: 'התחל עם Google',
-      continueWithoutGoogle: 'המשך בלי Gmail',
-      continueWithoutGoogleHelper: 'כניסה מהירה למצב עבודה פתוח עד שנסגור את Google',
+      continueWithoutGoogle: 'דלג והמשך בלי הרשמה',
+      continueWithoutGoogleHelper: 'אפשר להמשיך מיד למצב עבודה פתוח גם בלי להתחבר',
       secureFast: 'כניסה מאובטחת ומהירה',
       googleUnavailable: 'התחברות עם Google לא זמינה כרגע',
       noShare: 'לא יתבצע שיתוף ללא אישורך',
@@ -732,8 +748,8 @@ const UI_TRANSLATIONS = {
       headline: 'Strengthen your medical case in a smart, structured, evidence-based way',
       subtitle: 'The system analyzes medical documents, detects gaps, maps findings to regulations, and prepares you for committee.',
       startWithGoogle: 'Start with Google',
-      continueWithoutGoogle: 'Continue without Gmail',
-      continueWithoutGoogleHelper: 'Quick entry into open review mode until Google sign-in is fully fixed',
+      continueWithoutGoogle: 'Skip and continue without sign-in',
+      continueWithoutGoogleHelper: 'You can continue immediately in open review mode without signing in',
       secureFast: 'Fast, secure sign in',
       googleUnavailable: 'Google sign in is not available right now',
       noShare: 'Nothing is shared without your approval',
@@ -2402,6 +2418,7 @@ function buildDoctorVisitReport({
       maxSeverity,
       trendLabel: trend.label,
       topBodyParts,
+      topSymptoms,
       topTriggers,
       topFunctional,
       focusBullets,
@@ -3199,6 +3216,7 @@ function App() {
   const sidebarRef = useRef(null)
   const lastAutoKnowledgeQueryRef = useRef('')
   const bodyMapReportCardRef = useRef(null)
+  const bodyMapHistoryCardRef = useRef(null)
   const [sidebarScrollIndicator, setSidebarScrollIndicator] = useState({
     visible: false,
     height: 0,
@@ -4499,6 +4517,7 @@ function App() {
       periodDays: doctorReportPeriodDays,
       specialtyChoice: doctorReportSpecialty,
     })
+    const summary = report?.summary || {}
 
     const doctorPrompts = uniqueStringList([
       ...documents.flatMap((doc) => (Array.isArray(doc.doctorPrepPrompts) ? doc.doctorPrepPrompts : [])),
@@ -4532,6 +4551,58 @@ function App() {
       ]),
     ]).slice(0, 6)
 
+    const openingStatementParts = [
+      `אני מגיע/ה כדי לעשות סדר רפואי סביב ${selectedSpecialty.label}.`,
+      summary.topBodyParts?.length
+        ? `האזור המרכזי שמפריע לי הוא ${summary.topBodyParts.map((item) => item.label).slice(0, 2).join(' ו')}.`
+        : '',
+      summary.topSymptoms?.length
+        ? `התסמינים שחוזרים אצלי הם ${summary.topSymptoms.map((item) => item.label).slice(0, 3).join(', ')}.`
+        : '',
+      functionalSignals.length > 0
+        ? `זה משפיע לי בפועל על ${functionalSignals.slice(0, 3).join(', ')}.`
+        : '',
+      summary.trendLabel ? `בחודשים האחרונים המגמה היא ${summary.trendLabel}.` : '',
+    ].filter(Boolean)
+
+    const speakToDoctor = uniqueStringList([
+      ...summary.focusBullets,
+      summary.topSymptoms?.length
+        ? `חשוב להסביר שהתסמינים המרכזיים הם ${summary.topSymptoms.map((item) => item.label).slice(0, 3).join(', ')} ולא רק לומר "כואב לי".`
+        : '',
+      functionalSignals.length > 0
+        ? `חשוב לתאר איך זה משפיע על תפקוד יומיומי: ${functionalSignals.slice(0, 3).join(', ')}.`
+        : '',
+    ]).slice(0, 6)
+
+    const askDoctorToWrite = uniqueStringList([
+      ...doctorPrompts,
+      summary.topBodyParts?.length
+        ? `בקש/י מהרופא לציין במפורש באילו איברים קיימת המגבלה: ${summary.topBodyParts.map((item) => item.label).slice(0, 3).join(', ')}.`
+        : '',
+      summary.maxSeverity > 0
+        ? `בקש/י לתאר את חומרת הכאב או ההגבלה, כולל עוצמה ותדירות, ולא רק אבחנה כללית.`
+        : '',
+      functionalSignals.length > 0
+        ? `בקש/י מהרופא לקשור בין הממצא הרפואי לבין הפגיעה בפעולות יום־יום: ${functionalSignals.slice(0, 2).join(', ')}.`
+        : '',
+    ]).slice(0, 6)
+
+    const regulationSupport = uniqueStringList([
+      ...strongRegulations.map((item) => {
+        const regulationName = item.regulationTitle || item.domainLabel || item.id
+        const regulationRef = item.regulationId || item.id
+        return `יש בתיק התאמה ראשונית ל${regulationRef}: ${regulationName}. כדאי שהרופא יתאר ממצא רפואי + הגבלה תפקודית שתומכים בזה.`
+      }),
+      ...regulationMatches
+        .filter((match) => Array.isArray(match.missingItems) && match.missingItems.length > 0)
+        .slice(0, 2)
+        .map((match) => {
+          const regulationName = match.regulationTitle || match.domainLabel || match.id
+          return `ביחס ל${regulationName}, עדיין חסר: ${(match.missingItems || []).slice(0, 2).join(', ')}.`
+        }),
+    ]).slice(0, 5)
+
     return {
       report,
       doctorPrompts,
@@ -4539,6 +4610,10 @@ function App() {
       strongestDocuments,
       strongRegulations,
       functionalSignals,
+      openingStatement: openingStatementParts.join(' '),
+      speakToDoctor,
+      askDoctorToWrite,
+      regulationSupport,
       empty: documents.length === 0 && bodyJournal.length === 0,
     }
   }, [
@@ -6232,7 +6307,7 @@ function App() {
     const query = knowledgeQuery.trim()
     if (!query) return
     setActivePage('knowledge')
-    void runKnowledgeQuery(query)
+    void submitKnowledgeQuery(query)
   }
 
   async function loadAnalysisData() {
@@ -6744,6 +6819,13 @@ function App() {
     await Promise.all([loadKnowledgeBase(q), askKnowledgeQuestion(q)])
   }
 
+  async function submitKnowledgeQuery(queryText) {
+    const q = String(queryText || '').trim()
+    if (q.length < 2) return
+    lastAutoKnowledgeQueryRef.current = q
+    await runKnowledgeQuery(q)
+  }
+
   useEffect(() => {
     if (activePage !== 'knowledge') return undefined
     const query = String(knowledgeQuery || '').trim()
@@ -7043,7 +7125,7 @@ function App() {
     setKnowledgeQuery(prompt)
     setKnowledgeView('search')
     setActivePage('knowledge')
-    void runKnowledgeQuery(prompt)
+    void submitKnowledgeQuery(prompt)
   }
 
   async function updateBodyJournalEntry(entryId, payload) {
@@ -7765,6 +7847,7 @@ function App() {
                 >
                   {uiText(currentLanguage, 'login.continueWithoutGoogle')}
                 </button>
+                <p className="auth-login-skip-note">לא רוצה להירשם עכשיו? אפשר לדלג ולהיכנס ישירות למערכת.</p>
                 <p className="auth-cta-subnote">{loginHelperText}</p>
                 <p className="auth-login-fallback-note">{uiText(currentLanguage, 'login.continueWithoutGoogleHelper')}</p>
                 <p className="auth-login-privacy-note">{uiText(currentLanguage, 'login.noShare')}</p>
@@ -7844,161 +7927,104 @@ function App() {
   }
 
   function renderProductOnboarding() {
-    const productUserLabel = authUser?.name || authUser?.email || 'New MEDLEX profile'
+    const stepFlow = [
+      { id: 'documents', label: 'מסמכים רפואיים', icon: 'documents' },
+      { id: 'body', label: 'מפת גוף', icon: 'body' },
+      { id: 'regulations', label: 'תקנות', icon: 'regulations' },
+      { id: 'missing', label: 'חוסרים', icon: 'missing' },
+      { id: 'committee', label: 'ועדה', icon: 'committee' },
+    ]
+    const valuePoints = [
+      'מזהה חוסרים בתיק הרפואי לפני שהם הופכים לבעיה.',
+      'מחבר בין מסמכים לממצאים ולתקנות רלוונטיות.',
+      'עוזר להתכונן לוועדה רפואית בצורה ברורה ומדויקת.',
+      'שומר תיעוד מסודר לאורך זמן בין רופאים, בדיקות ווועדה.',
+    ]
+    const heroPreviews = [
+      { label: 'מוכנות תיק', value: '64%', tone: 'primary' },
+      { label: 'מסמכים לחיזוק', value: '3', tone: 'warning' },
+      { label: 'AI insight', value: 'זוהו פערים', tone: 'neutral' },
+    ]
 
     return (
       <main className="auth-shell">
-        <section className="auth-screen-card auth-screen-product" aria-labelledby="auth-product-title">
-          <div className="auth-screen-top">
-            <div>
+        <section className="auth-screen-card auth-screen-product auth-product-step" aria-labelledby="auth-product-title">
+          <div className="auth-product-step-top">
+            <div className="auth-product-step-brand">
               <p className="auth-screen-chip">{APP_NAME}</p>
-              <p className="auth-screen-step">שלב 2 מתוך 4: הסבר על המוצר</p>
+              <p className="auth-screen-step">שלב 2 מתוך 4</p>
+              <p className="auth-product-step-kicker">בדיקה ראשונית של התיק</p>
             </div>
             <button type="button" className="app-signout-btn auth-screen-signout" onClick={signOut}>
               התנתק
             </button>
           </div>
 
-          <div className="auth-step-progress" aria-label="התקדמות הרשמה">
-            <div className="auth-step-dots" aria-hidden="true">
-              <span className="is-done" />
-              <span className="is-active" />
-              <span />
-              <span />
-            </div>
-            <p>שלב 2 מתוך 4 – walkthrough של המוצר</p>
+          <div className="auth-product-step-progress" aria-hidden="true">
+            <div className="auth-product-step-progress-fill" />
           </div>
 
-          <div className="medlex-product-layout">
-            <div className="medlex-product-main">
-              <section className="medlex-product-hero">
-                <div className="medlex-kicker-row">
-                  <p className="medlex-kicker">MEDLEX</p>
-                  <p className="medlex-kicker medlex-kicker-secondary">Medical-Legal Intelligence</p>
+          <section className="auth-product-step-hero">
+            <p className="auth-product-step-label">MEDLEX</p>
+            <h1 id="auth-product-title">תיק רפואי מסודר לוועדה, בלי לפספס פרטים חשובים</h1>
+            <p className="auth-screen-subtitle">
+              מזהה מסמכים חסרים, מקשר לתקנות, ועוזר לך להציג את המצב הרפואי בצורה ברורה, מדויקת ומוכנה יותר לוועדה.
+            </p>
+            <div className="auth-product-step-preview" aria-label="תצוגה מקדימה של מצב התיק">
+              {heroPreviews.map((preview) => (
+                <div key={preview.label} className={`auth-product-step-preview-item is-${preview.tone}`}>
+                  <span>{preview.label}</span>
+                  <strong>{preview.value}</strong>
                 </div>
-                <h1 id="auth-product-title">Let&apos;s build your medical committee case</h1>
-                <p className="auth-screen-subtitle">
-                  This process takes about 10 minutes and will generate a structured case file.
-                </p>
-
-                <div className="medlex-trust-row" aria-label="Trust elements">
-                  {PRODUCT_ONBOARDING_TRUST_POINTS.map((item) => (
-                    <span key={item} className="medlex-trust-chip">
-                      {item}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="medlex-flow-nav" aria-label="Guided workflow">
-                  {PRODUCT_ONBOARDING_STEPS.map((step, index) => (
-                    <div key={step.id} className="medlex-flow-segment">
-                      <div className="medlex-flow-item">
-                        <span className="medlex-flow-icon">
-                          <ProductOnboardingIcon icon={step.icon} />
-                        </span>
-                        <strong>{step.shortLabel}</strong>
-                      </div>
-                      {index < PRODUCT_ONBOARDING_STEPS.length - 1 ? (
-                        <span className="medlex-flow-arrow" aria-hidden="true">
-                          →
-                        </span>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="medlex-cta-block">
-                  <button
-                    type="button"
-                    className="auth-primary-cta auth-primary-cta-xl"
-                    onClick={continueToWizard}
-                    disabled={introBusy || setupLoading}
-                  >
-                    {introBusy ? 'Loading...' : 'Start Building My Case'}
-                  </button>
-                  <p>Estimated time: 10 minutes</p>
-                </div>
-              </section>
-
-              <div className="medlex-step-grid" aria-label="Workflow step cards">
-                {PRODUCT_ONBOARDING_STEPS.map((step, index) => (
-                  <article key={step.id} className="medlex-step-card">
-                    <div className="medlex-step-card-head">
-                      <span className="medlex-step-badge" aria-hidden="true">
-                        {String(index + 1).padStart(2, '0')}
-                      </span>
-                      <span className="medlex-step-icon">
-                        <ProductOnboardingIcon icon={step.icon} />
-                      </span>
-                    </div>
-                    <h2>{step.title}</h2>
-                    <p>{step.description}</p>
-                    <ul>
-                      {step.points.map((point) => (
-                        <li key={point}>{point}</li>
-                      ))}
-                    </ul>
-                  </article>
-                ))}
-              </div>
-
-              <section className="medlex-outcome-panel" aria-label="Final goal">
-                <div>
-                  <p className="medlex-section-label">Final goal</p>
-                  <h2>Everything the user needs to arrive prepared, organized and committee-ready.</h2>
-                </div>
-                <div className="medlex-outcome-grid">
-                  {PRODUCT_ONBOARDING_OUTCOMES.map((item) => (
-                    <article key={item} className="medlex-outcome-card">
-                      <span className="medlex-outcome-dot" aria-hidden="true" />
-                      <p>{item}</p>
-                    </article>
-                  ))}
-                </div>
-              </section>
+              ))}
             </div>
+          </section>
 
-            <aside className="medlex-product-rail" aria-label="Case progress panel">
-              <section className="medlex-rail-card">
-                <p className="medlex-section-label">User profile</p>
-                <strong>{productUserLabel}</strong>
-                <p>Your intake will continue immediately after this product overview.</p>
-              </section>
+          <section className="auth-product-step-flow" aria-label="שלבי העבודה במערכת">
+            {stepFlow.map((step, index) => (
+              <div key={step.id} className="auth-product-step-flow-item">
+                <span className="auth-product-step-flow-icon" aria-hidden="true">
+                  <ProductOnboardingIcon icon={step.icon} />
+                </span>
+                <strong>{step.label}</strong>
+                {index < stepFlow.length - 1 ? <span className="auth-product-step-flow-arrow" aria-hidden="true">←</span> : null}
+              </div>
+            ))}
+          </section>
 
-              <section className="medlex-rail-card">
-                <p className="medlex-section-label">Case progress</p>
-                <strong>Guided 5-step workflow</strong>
-                <ol className="medlex-rail-steps">
-                  {PRODUCT_ONBOARDING_STEPS.map((step, index) => (
-                    <li key={step.id} className={index === 0 ? 'is-next' : ''}>
-                      <span className="medlex-rail-step-index">{String(index + 1).padStart(2, '0')}</span>
-                      <span className="medlex-rail-step-copy">
-                        <span className="medlex-rail-step-icon">
-                          <ProductOnboardingIcon icon={step.icon} />
-                        </span>
-                        <span>{step.title}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </section>
+          <div className="auth-product-step-grid">
+            <section className="auth-product-step-maincard">
+              <h2>מה המערכת תעשה עבורך כבר בהתחלה</h2>
+              <ul className="auth-product-step-points">
+                {valuePoints.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
 
-              <section className="medlex-rail-card">
-                <p className="medlex-section-label">Workspace</p>
-                <ol className="medlex-rail-nav">
-                  {PRODUCT_ONBOARDING_PANEL_ITEMS.map((item, index) => (
-                    <li key={item.id} className={index === 1 ? 'is-active' : ''}>
-                      <span className="medlex-rail-nav-index">{String(index + 1).padStart(2, '0')}</span>
-                      <span className="medlex-rail-nav-copy">
-                        <span className="medlex-rail-step-icon">
-                          <ProductOnboardingIcon icon={item.icon} />
-                        </span>
-                        <span>{item.label}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </section>
+              <div className="auth-product-step-actions">
+                <button
+                  type="button"
+                  className="auth-primary-cta auth-primary-cta-xl"
+                  onClick={continueToWizard}
+                  disabled={introBusy || setupLoading}
+                >
+                  {introBusy ? 'טוען...' : 'התחל לבנות תיק מסודר'}
+                </button>
+                <p>כ־10 דקות להגדרה ראשונית</p>
+                <div className="auth-product-step-trust" aria-label="הבטחת אמון">
+                  <span>המידע נשמר באופן מאובטח</span>
+                  <span>המערכת אינה מחליפה ייעוץ רפואי</span>
+                </div>
+              </div>
+            </section>
+
+            <aside className="auth-product-step-side" aria-label="מה קורה בשלב הבא">
+              <h3>מה תראה מיד אחר כך</h3>
+              <ol>
+                <li>סיכום ראשון של מצב התיק והמסמכים הקיימים.</li>
+                <li>כיוון למסלול הרלוונטי: ביטוח לאומי או אגף השיקום.</li>
+                <li>צעדים ברורים להמשך: מסמכים, תיעוד גוף, תקנות והכנה לוועדה.</li>
+              </ol>
             </aside>
           </div>
 
@@ -8260,7 +8286,12 @@ function App() {
             <div>
               <p className="auth-screen-chip">מרכז מסמכים</p>
               <h1>מסמכים רפואיים</h1>
-              <p>כאן מתחיל התיק: מעלים מסמך, מנתחים אותו, ורק אחר כך עוברים לתקנות ולמשימות.</p>
+              <p>מעלים מסמך, מזהים מה חסר, ומחברים אותו לתיק בצורה מסודרת.</p>
+            </div>
+            <div className="page-head-actions">
+              <button type="button" className="auth-primary-cta" onClick={() => openDocumentUploadModal()}>
+                העלה מסמך
+              </button>
             </div>
           </div>
 
@@ -8272,8 +8303,8 @@ function App() {
                 {nextDocumentTask
                   ? `${taskActionText(nextDocumentTask)}`
                   : hasDocuments
-                    ? 'המסמכים המרכזיים כבר בתיק. עכשיו צריך לוודא שהם מנותחים ונשענים נכון על התקנות והמשימות.'
-                    : 'העלה מסמך ראשון כדי להתחיל בניתוח, זיהוי פערים, וחיבור מסודר לתקנות.'}
+                    ? 'המסמכים כבר בתיק. עכשיו בודקים מה חזק, מה חלש, ומה דורש השלמה.'
+                    : 'העלה מסמך ראשון כדי להתחיל בניתוח, זיהוי פערים והתאמה לתקנות.'}
               </p>
             </div>
             <div className="documents-primary-summary-meta">
@@ -8290,9 +8321,6 @@ function App() {
                 <strong>{analyzedCount}</strong>
               </article>
             </div>
-            <button type="button" className="auth-primary-cta documents-primary-cta" onClick={handleDocumentsNextAction}>
-              המשך
-            </button>
           </section>
 
           <section className="documents-controls-bar" aria-label="חיפוש וסינון מסמכים">
@@ -8315,17 +8343,14 @@ function App() {
                 ))}
               </select>
             </label>
-            <button type="button" className="secondary documents-inline-action" onClick={() => void runAnalysis()} disabled={analysisBusy || !hasDocuments}>
-              {analysisBusy ? 'מנתח...' : 'רענן ניתוח'}
-            </button>
           </section>
 
           <section className="documents-dropzone-card" aria-label="העלאת מסמכים">
-            <div className="documents-section-head">
-              <div>
-                <h2>העלה מסמך חדש</h2>
-                <p>גרור ושחרר מסמך, או לחץ לבחירה מהמחשב. הקובץ ייכנס ישירות לצינור הניתוח של MEDLEX.</p>
-              </div>
+              <div className="documents-section-head">
+                <div>
+                  <h2>העלה מסמך חדש</h2>
+                  <p>גרור קובץ או בחר מהמחשב. המערכת תסרוק, תנתח ותזהה פערים.</p>
+                </div>
               <div className="documents-dropzone-meta">
                 <span>PDF / DOC / DOCX / JPG / PNG</span>
                 <span>עד 25MB</span>
@@ -8339,8 +8364,8 @@ function App() {
               onDrop={handleDocumentUploadDrop}
             >
               <span className="doc-upload-dropzone-label">העלאת מסמך</span>
-              <strong>גרור לכאן מסמך רפואי כדי להתחיל OCR, ניתוח AI והתאמה לתקנות</strong>
-              <p>המערכת שומרת את המסמך, מנתחת ממצאים, מזהה ראיות ומפעילה משימות אוטומטיות.</p>
+              <strong>גרור לכאן מסמך רפואי כדי להתחיל ניתוח אוטומטי</strong>
+              <p>המסמך יישמר בתיק וייכנס לבדיקה, חוסרים והתאמה לתקנות.</p>
               <input
                 id="documents-upload-file-input-inline"
                 className="doc-upload-file-input"
@@ -8372,31 +8397,21 @@ function App() {
                 >
                   {documentUploadBusy ? 'מעלה...' : 'העלה מסמך'}
                 </button>
-                {(documentUploadFile || documentUploadFiles.length > 1) ? (
-                  <button type="button" className="secondary" onClick={() => applyDocumentUploadSelection([], 'ניקוי בחירה')}>
-                    נקה בחירה
-                  </button>
-                ) : null}
               </div>
               <small className="documents-inline-hint">
                 {cameraCaptureSupported
-                  ? 'אפשר לצלם עכשיו מסמך ישירות מהטלפון, והמערכת תכניס אותו מיידית לצינור ה־OCR והניתוח.'
-                  : 'מהטלפון אפשר להשתמש בכפתור "צלם מסמך" כדי להעלות מסמך רפואי ישירות למערכת.'}
+                  ? 'אפשר גם לצלם מסמך ישירות מהטלפון.'
+                  : 'אפשר להשתמש בכפתור "צלם מסמך" כדי להעלות מסמך ישירות.'}
               </small>
             </div>
 
-            <article className="documents-upload-status-card documents-upload-status-card--single">
-              <div className="documents-upload-status-head">
-                <div>
-                  <span>סטטוס העלאה</span>
-                  <strong>{documentUploadStageLabel(documentUploadStage)}</strong>
-                </div>
-                <small>{documentUploadFiles.length || 0} קבצים נבחרו</small>
-              </div>
-              <div className="documents-upload-progress">
-                <div className="documents-upload-progress-fill" style={{ width: `${documentUploadProgress}%` }} />
-              </div>
-              <small>{selectedFileNames.length > 0 ? selectedFileNames.join(' · ') : 'הקובץ שתעלה כאן יעבור OCR, ניתוח AI, התאמה לתקנות, וזיהוי חוסרים.'}</small>
+            <article className="documents-upload-inline-status">
+              <strong>{documentUploadStageLabel(documentUploadStage)}</strong>
+              <small>
+                {selectedFileNames.length > 0
+                  ? selectedFileNames.join(' · ')
+                  : 'הקובץ שתעלה כאן יעבור OCR, ניתוח AI, התאמה לתקנות וזיהוי חוסרים.'}
+              </small>
             </article>
 
             <details
@@ -8466,13 +8481,24 @@ function App() {
               <div className="documents-section-head">
                 <div>
                   <h2>המסמכים שלך</h2>
-                  <p>כאן רואים מה עלה, מה נותח, ומה עדיין דורש השלמה לפני שממשיכים לתקנות ולמשימות.</p>
                 </div>
               </div>
 
               <section className="documents-cards-grid">
                 {filteredDocuments.map((doc) => (
-                  <article key={doc.id} className="documents-evidence-card">
+                  <article
+                    key={doc.id}
+                    className="documents-evidence-card is-clickable"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setDocumentsPreview(doc)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        setDocumentsPreview(doc)
+                      }
+                    }}
+                  >
                     {(() => {
                       const trust = documentTrustState(doc)
                       return (
@@ -8492,53 +8518,15 @@ function App() {
                     <p>{documentNeedsCareMessage(doc)}</p>
                     <div className="documents-evidence-meta">
                       <small><strong>קטגוריה:</strong> {doc.category || 'אחר'}</small>
-                      <small><strong>תקנות קשורות:</strong> {doc.linkedRegulations?.length || 0}</small>
-                      <small><strong>משימות קשורות:</strong> {doc.linkedTasks?.length || 0}</small>
                       <small><strong>עוצמת ראיה:</strong> {documentEvidenceStrengthLabel(doc.evidenceStrength)}</small>
+                      <small><strong>תקנות קשורות:</strong> {doc.linkedRegulations?.length || 0}</small>
                     </div>
-                    <div className="documents-card-actions">
-                      <button type="button" className="auth-primary-cta" onClick={() => setDocumentsPreview(doc)}>
-                        פתח ניתוח
-                      </button>
-                      {renderActionMenu([
-                        { label: 'הורדה', onClick: () => downloadDocument(doc) },
-                        { label: 'החלפה', onClick: () => requestDocumentReplace(doc) },
-                        { label: 'מחיקה', onClick: () => void deleteDocument(doc), danger: true },
-                      ])}
-                    </div>
+                    <small className="documents-card-hint">לחץ לפתיחת ניתוח המסמך</small>
                   </article>
                 ))}
               </section>
             </section>
           )}
-
-          {documentsQuery.trim() && documentSearchGroups.length > 0 ? (
-            <section className="documents-secondary-insights" aria-label="תובנות חיפוש במסמכים">
-              <div className="documents-section-head">
-                <div>
-                  <h2>תוצאות קשורות מהתיק</h2>
-                  <p>אם חיפשת ממצא, תאריך או מסמך, כאן תראה את ההתאמות הכי שימושיות כדי להמשיך מהר.</p>
-                </div>
-              </div>
-              <div className="documents-search-groups">
-                {documentSearchGroups.map((group) => (
-                  <article key={group.key} className="documents-search-group-card">
-                    <h2>{group.title}</h2>
-                    <ul className="dashboard-list">
-                      {group.items.map((item) => (
-                        <li key={item.id}>
-                          <button type="button" className="documents-search-result" onClick={item.action}>
-                            <strong>{item.title}</strong>
-                            <small>{item.subtitle}</small>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </article>
-                ))}
-              </div>
-            </section>
-          ) : null}
 
           {documentsPreview ? (
             <div className="part-modal-backdrop" role="presentation" onClick={() => setDocumentsPreview(null)}>
@@ -9098,6 +9086,22 @@ function App() {
     const reportedZonesCount = reportedBodyZones.length
     const criticalZonesCount = reportedBodyZones.filter((zone) => zone.state === 'critical').length
     const supportedZonesCount = reportedBodyZones.filter((zone) => zone.state === 'supported').length
+    const chronicZonesCount = reportedBodyZones.filter((zone) => {
+      const oldestTs = zone.entries
+        .map((entry) => bodyJournalEntryTimestamp(entry))
+        .filter((value) => value !== null)
+        .sort((a, b) => a - b)[0]
+      if (oldestTs && Date.now() - oldestTs >= 1000 * 60 * 60 * 24 * 45) return true
+      return /כרוני/.test(String(`${zone.latestEntry?.timing || ''} ${zone.latestEntry?.note || ''}`))
+    }).length
+    const functionalLimitationsCount = reportedBodyZones.filter((zone) =>
+      zone.entries.some(
+        (entry) =>
+          String(entry.affectsFunction || '').trim() ||
+          (Array.isArray(entry.functionalLimits) && entry.functionalLimits.length > 0),
+      ),
+    ).length
+    const worseningZonesCount = worseningSignals.length
     const selectedZoneRegulations =
       selectedZone && selectedZone.relatedRegulations.length > 0
         ? selectedZone.relatedRegulations
@@ -9132,6 +9136,27 @@ function App() {
     }
     const evidenceStrengthLabel = { none: 'טרם הוערך', weak: 'חלש', medium: 'בינוני', strong: 'חזק' }
     const selectedQuickOptionPresets = selectedPossibleInjuries.slice(0, 8)
+    const selectedZoneSymptomSuggestions = symptomSuggestionsForZone(selectedZone)
+
+    function zoneMarkerState(zone) {
+      const latestSeverity = Number(zone?.latestEntry?.severity) || 0
+      const isWorsening = worseningSignals.some((item) => item.bodyPart === zone?.label)
+      const isHistorical =
+        zone?.latestEntry && Date.now() - (bodyJournalEntryTimestamp(zone.latestEntry) || Date.now()) > 1000 * 60 * 60 * 24 * 90
+      if (isHistorical) return { tone: 'historical', size: latestSeverity >= 7 ? 'lg' : latestSeverity >= 4 ? 'md' : 'sm', label: 'היסטורי' }
+      if (latestSeverity >= 8 || zone?.state === 'critical') return { tone: 'severe', size: 'lg', label: 'חמור' }
+      if (isWorsening) return { tone: 'worsening', size: latestSeverity >= 6 ? 'lg' : 'md', label: 'החמרה' }
+      return { tone: 'stable', size: latestSeverity >= 6 ? 'md' : 'sm', label: 'יציב' }
+    }
+
+    function toggleFunctionalImpact(label) {
+      setSymptomForm((prev) => ({
+        ...prev,
+        functionalImpacts: prev.functionalImpacts.includes(label)
+          ? prev.functionalImpacts.filter((item) => item !== label)
+          : [...prev.functionalImpacts, label],
+      }))
+    }
 
     function summarizeInjuryPreset(preset) {
       if (!preset) return 'לחץ כדי למלא את הטופס בהתאם לאזור הזה.'
@@ -9228,6 +9253,7 @@ function App() {
       const noteParts = [
         symptomForm.freeFunctionalNote ? `הערה: ${symptomForm.freeFunctionalNote}` : '',
         symptomForm.injuryTags.length > 0 ? `תגיות: ${symptomForm.injuryTags.join(', ')}` : '',
+        symptomForm.functionalImpacts.length > 0 ? `השפעה: ${symptomForm.functionalImpacts.join(', ')}` : '',
         linkedDoc ? `מסמך מקושר: ${linkedDoc.title || linkedDoc.fileName || 'מסמך רפואי'}` : '',
       ].filter(Boolean)
 
@@ -9244,10 +9270,18 @@ function App() {
             frequency: symptomForm.frequencyTags.length > 0 ? symptomForm.frequencyTags : ['יומי'],
             painQualities: uniqueStringList([symptomForm.painType, ...symptomForm.injuryTags]),
             neuroSymptoms: uniqueStringList(symptomForm.accompanyingSymptoms),
-            functionalLimits: symptomForm.injuryTags.includes('הגבלה') ? ['הגבלה בתפקוד'] : [],
+            functionalLimits: uniqueStringList([
+              ...(symptomForm.injuryTags.includes('הגבלה') ? ['הגבלה בתפקוד'] : []),
+              ...symptomForm.functionalImpacts,
+            ]),
             trigger: symptomForm.trigger || '',
             reliefFactors: symptomForm.relief || '',
-            affectsFunction: symptomForm.injuryTags.includes('הגבלה') ? 'קיימת הגבלה תפקודית מדווחת' : '',
+            affectsFunction:
+              symptomForm.functionalImpacts.length > 0
+                ? symptomForm.functionalImpacts.join(' | ')
+                : symptomForm.injuryTags.includes('הגבלה')
+                  ? 'קיימת הגבלה תפקודית מדווחת'
+                  : '',
             note: noteParts.join(' | '),
             attachments: [
               painLinkedDocumentId ? `document:${painLinkedDocumentId}` : '',
@@ -9397,19 +9431,114 @@ function App() {
       })
     }
 
+    function openZoneHistory(zone) {
+      if (!zone) return
+      selectZone(zone, { openEditor: false })
+      window.requestAnimationFrame(() => {
+        bodyMapHistoryCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      })
+    }
+
+    function openZoneTrend(zone) {
+      if (!zone) return
+      setBodyMapSecondaryTab('trends')
+      openZoneHistory(zone)
+    }
+
+    function openZoneRegulations(zone) {
+      if (!zone) return
+      selectZone(zone, { openEditor: false })
+      setActivePage('rights')
+    }
+
+    function getZoneHoverMenuPlacement(coords) {
+      const centerX = coords.x + coords.w / 2
+      const centerY = coords.y + coords.h / 2
+      if (coords.x <= 24) {
+        return {
+          left: `${coords.x + coords.w + 1.4}%`,
+          top: `${centerY}%`,
+          mode: 'inline-right',
+        }
+      }
+      if (coords.x + coords.w >= 76) {
+        return {
+          left: `${coords.x - 1.4}%`,
+          top: `${centerY}%`,
+          mode: 'inline-left',
+        }
+      }
+      if (coords.y <= 18) {
+        return {
+          left: `${centerX}%`,
+          top: `${coords.y + coords.h + 1.2}%`,
+          mode: 'below',
+        }
+      }
+      return {
+        left: `${centerX}%`,
+        top: `${Math.max(6, coords.y - 1.1)}%`,
+        mode: 'above',
+      }
+    }
+
+    function getZoneMarkerPosition(coords) {
+      const centerX = coords.x + coords.w / 2
+      if (coords.y <= 18 && centerX >= 32 && centerX <= 68) {
+        return {
+          left: `${coords.x + coords.w - 1.4}%`,
+          top: `${coords.y + coords.h + 0.3}%`,
+        }
+      }
+      if (coords.x <= 24) {
+        return {
+          left: `${coords.x + coords.w - 1.6}%`,
+          top: `${coords.y + 1.6}%`,
+        }
+      }
+      if (coords.x + coords.w >= 76) {
+        return {
+          left: `${coords.x + 1.6}%`,
+          top: `${coords.y + 1.6}%`,
+        }
+      }
+      return {
+        left: `${coords.x + coords.w - 1.3}%`,
+        top: `${coords.y + 1.5}%`,
+      }
+    }
+
+    function applyZoneSymptom(zone, symptomLabel) {
+      if (!zone) return
+      selectZone(zone)
+      setSymptomForm((prev) => ({
+        ...prev,
+        painType: symptomLabel,
+        injuryTags: prev.injuryTags.includes(symptomLabel) ? prev.injuryTags : [...prev.injuryTags, symptomLabel].slice(0, 6),
+      }))
+    }
+
+    const selectedZoneRegulationInsight = selectedZone
+      ? selectedZonePrimaryRegulation
+        ? `${selectedZone.label} עשוי להיות רלוונטי ל-${selectedZonePrimaryRegulation.title || selectedZonePrimaryRegulation.regulationTitle || 'סעיף תקנה מתאים'}. כדאי לוודא תיאור תפקודי ברור ומסמך רפואי עדכני.`
+        : Number(selectedZone.latestEntry?.severity || 0) >= 7 || /כרוני/.test(String(selectedZone.latestEntry?.timing || ''))
+          ? `${selectedZone.label} עם תיעוד מתמשך או בעוצמה גבוהה עשוי להצדיק בדיקה תקנתית. רצוי לחבר אותו למסמך רפואי שמתאר השפעה תפקודית.`
+          : 'כרגע אין התאמה תקנתית ברורה, אבל תיעוד עקבי של חומרה, תדירות ותפקוד יוכל לחזק את האזור בהמשך.'
+      : ''
+
     return (
       <main className="app-shell premium-page-shell">
         <section className="bodymap-intelligence-page">
           <section className="guided-primary-summary" aria-label="מצב מפת גוף">
             <div className="guided-primary-summary-copy">
               <span className="guided-primary-summary-kicker">מפת גוף</span>
-              <h1>מפת גוף: תיעוד כאב, מגבלה ותפקוד לאורך זמן</h1>
+              <h1>מפת גוף: תיעוד כאב ותפקוד לאורך זמן</h1>
               <p>
                 {criticalZonesCount > 0
                   ? `יש כרגע ${criticalZonesCount} אזורי פגיעה עם פערים מהותיים שדורשים חיזוק במסמכים או בתיעוד.`
                   : reportedZonesCount > 0
-                    ? `תועדו כבר ${reportedZonesCount} אזורי פגיעה, והשלב הבא הוא לוודא שלכל אזור יש תיאור תפקודי ומסמך תומך.`
-                    : 'עדיין לא תועדו אזורי פגיעה. התחלה מדויקת כאן תחזק את הרופא, המסמכים והוועדה בהמשך.'}
+                    ? `תועדו כבר ${reportedZonesCount} אזורי פגיעה. עכשיו מוודאים שלכל אזור יש תיאור תפקודי ומסמך תומך.`
+                    : 'עדיין לא תועדו אזורי פגיעה. התחלה מדויקת כאן תחזק את הרופא, המסמכים והוועדה.'}
               </p>
             </div>
             <div className="guided-primary-summary-meta">
@@ -9443,37 +9572,53 @@ function App() {
                   <article className="bodymap-intelligence-card bodymap-zone-summary-card">
                     <div className="bodymap-card-head">
                       <div>
-                        <span className="bodymap-kicker">אזור נבחר</span>
-                        <h2>{selectedZone?.label || 'בחר אזור במפת הגוף'}</h2>
+                        <span className="bodymap-kicker">ריכוז מצב הגוף</span>
+                        <h2>{selectedZone?.label ? `מיקוד נוכחי: ${selectedZone.label}` : 'תמונה קלינית של מצב הגוף'}</h2>
                       </div>
                       {selectedZone ? (
                         <span className={`bodymap-zone-state-badge is-${selectedZone.state}`}>{bodyZoneStateLabel[selectedZone.state]}</span>
                       ) : null}
                     </div>
                     <p className="bodymap-helper">
-                      {selectedZone ? bodyZoneStateExplanation[selectedZone.state] : 'לחץ על אזור במודל כדי להתחיל תיעוד פגיעה.'}
+                      {selectedZone ? bodyZoneStateExplanation[selectedZone.state] : 'בחר אזור בגוף כדי להוסיף דיווח מהיר, לעקוב אחרי מגמות ולזהות מה דורש חיזוק בתיק.'}
                     </p>
-                    {selectedZone ? (
-                      <div className="bodymap-zone-metrics">
-                        <article>
-                          <span>מסמכים מקושרים</span>
-                          <strong>{selectedZone.documentsCount}</strong>
-                        </article>
-                        <article>
-                          <span>תקנות קשורות</span>
-                          <strong>{selectedZone.regulationsCount}</strong>
-                        </article>
-                        <article>
-                          <span>עוצמת ראיה</span>
-                          <strong>{evidenceStrengthLabel[selectedZone.evidenceStrength]}</strong>
-                        </article>
+                    <div className="bodymap-zone-metrics bodymap-zone-metrics-summary">
+                      <article>
+                        <span>אזורים פעילים</span>
+                        <strong>{reportedZonesCount}</strong>
+                      </article>
+                      <article>
+                        <span>אזורים כרוניים</span>
+                        <strong>{chronicZonesCount}</strong>
+                      </article>
+                      <article>
+                        <span>מגמות החמרה</span>
+                        <strong>{worseningZonesCount}</strong>
+                      </article>
+                      <article>
+                        <span>הגבלות תפקוד</span>
+                        <strong>{functionalLimitationsCount}</strong>
+                      </article>
+                    </div>
+                    <div className="bodymap-summary-list">
+                      <div>
+                        <strong>מה כבר חזק</strong>
+                        <small>{supportedZonesCount > 0 ? `${supportedZonesCount} אזורים כבר נתמכים במסמכים או בתקנות` : 'עדיין אין אזור שמגובה מספיק'}</small>
                       </div>
-                    ) : null}
-                    {selectedZonePrimaryRegulation ? (
-                      <div className="bodymap-regulation-chip">
-                        {selectedZonePrimaryRegulation.title || selectedZonePrimaryRegulation.regulationTitle || 'תקנה קשורה'}
+                      <div>
+                        <strong>מה עדיין חסר</strong>
+                        <small>{criticalZonesCount > 0 ? `${criticalZonesCount} אזורים עדיין דורשים חיזוק מסמכי או תפקודי` : 'אין כרגע פערים קריטיים במפת הגוף'}</small>
                       </div>
-                    ) : null}
+                      <div>
+                        <strong>מה מומלץ להשלים</strong>
+                        <small>{selectedZone ? selectedZoneRegulationInsight : 'בחר אזור כדי לראות אילו מסמכים, מגבלות ותסמינים כדאי להשלים.'}</small>
+                      </div>
+                    </div>
+                    <div className="bodymap-summary-actions">
+                      <button type="button" className="auth-primary-cta" onClick={() => void exportPreparationOutput('doctor')}>
+                        הפק סיכום לרופא
+                      </button>
+                    </div>
                   </article>
 
                   <article
@@ -9489,7 +9634,7 @@ function App() {
                     </div>
                     <p className="bodymap-helper">
                       {selectedZone
-                        ? 'האזור נבחר. אפשר לעדכן את סוג הפגיעה, העוצמה, המסמך התומך וההערה הרפואית.'
+                        ? 'האזור נבחר. עדכן כאן סוג תסמין, עוצמה והקשר למסמך תומך.'
                         : 'לחץ על אזור במודל הגוף כדי לפתוח את הפגיעות של אותו אזור.'}
                     </p>
 
@@ -9499,7 +9644,7 @@ function App() {
                         <div className="bodymap-quick-options-head">
                           <div>
                             <span>בחר פגיעה רלוונטית ל{selectedZone.label}</span>
-                            <small>לחיצה על אפשרות תמלא את הטופס לפי האיבר שבחרת.</small>
+                            <small>לחיצה ממלאה את הטופס במהירות לפי האיבר שבחרת.</small>
                           </div>
                           {selectedSubAreas.length > 0 ? (
                             <div className="bodymap-subareas-list">
@@ -9548,7 +9693,35 @@ function App() {
                         </label>
 
                         <div className="bodymap-tags-field">
-                          <span>סימפטומים</span>
+                          <span>תסמינים נפוצים באזור</span>
+                          <div className="bodymap-tag-list">
+                            {selectedZoneSymptomSuggestions.map((tag) => {
+                              const isActive =
+                                symptomForm.injuryTags.includes(tag) ||
+                                symptomForm.accompanyingSymptoms.includes(tag) ||
+                                symptomForm.painType === tag
+                              return (
+                                <button
+                                  key={tag}
+                                  type="button"
+                                  className={isActive ? 'bodymap-tag-pill is-active' : 'bodymap-tag-pill'}
+                                  onClick={() =>
+                                    setSymptomForm((prev) => ({
+                                      ...prev,
+                                      painType: tag,
+                                      injuryTags: prev.injuryTags.includes(tag) ? prev.injuryTags : [...prev.injuryTags, tag].slice(0, 6),
+                                    }))
+                                  }
+                                >
+                                  {tag}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="bodymap-tags-field">
+                          <span>תגיות סימפטום נוספות</span>
                           <div className="bodymap-tag-list">
                             {BODY_MAP_SYMPTOM_TAGS.map((tag) => {
                               const isActive =
@@ -9570,6 +9743,27 @@ function App() {
                         </div>
 
                         <div className="bodymap-onset-field">
+                          <span>תדירות</span>
+                          <div className="bodymap-option-grid">
+                            {BODY_MAP_FREQUENCY_OPTIONS.map((option) => (
+                              <button
+                                key={option}
+                                type="button"
+                                className={symptomForm.frequencyTags.includes(option) ? 'bodymap-option-pill is-active' : 'bodymap-option-pill'}
+                                onClick={() =>
+                                  setSymptomForm((prev) => ({
+                                    ...prev,
+                                    frequencyTags: [option],
+                                  }))
+                                }
+                              >
+                                {option}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="bodymap-onset-field">
                           <span>מתי התחיל</span>
                           <div className="bodymap-option-grid">
                             {BODY_MAP_ONSET_OPTIONS.map((option) => (
@@ -9578,6 +9772,22 @@ function App() {
                                 type="button"
                                 className={symptomForm.painPattern === option ? 'bodymap-option-pill is-active' : 'bodymap-option-pill'}
                                 onClick={() => setSymptomForm((prev) => ({ ...prev, painPattern: option }))}
+                              >
+                                {option}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="bodymap-tags-field">
+                          <span>השפעה תפקודית</span>
+                          <div className="bodymap-tag-list">
+                            {BODY_MAP_IMPACT_OPTIONS.map((option) => (
+                              <button
+                                key={option}
+                                type="button"
+                                className={symptomForm.functionalImpacts.includes(option) ? 'bodymap-tag-pill is-active' : 'bodymap-tag-pill'}
+                                onClick={() => toggleFunctionalImpact(option)}
                               >
                                 {option}
                               </button>
@@ -9649,9 +9859,13 @@ function App() {
                     <article className="bodymap-intelligence-card bodymap-selected-source-card">
                       <div className="bodymap-card-head">
                         <div>
-                          <span className="bodymap-kicker">מקורות וקשר משפטי</span>
+                          <span className="bodymap-kicker">מסמכים, מגמה ותקנות</span>
                           <h2>מה מחזק את {selectedZone.label}</h2>
                         </div>
+                      </div>
+                      <div className="bodymap-regulation-insight">
+                        <strong>רלוונטיות אפשרית לתקנות</strong>
+                        <p>{selectedZoneRegulationInsight}</p>
                       </div>
                       <ul className="bodymap-source-list">
                         <li>
@@ -9666,57 +9880,11 @@ function App() {
                           <strong>תקנה מובילה</strong>
                           <span>{selectedZonePrimaryRegulation?.title || selectedZonePrimaryRegulation?.regulationTitle || 'טרם זוהתה'}</span>
                         </li>
-                      </ul>
-
-                      <div className="bodymap-linked-context-grid">
-                        <section className="bodymap-linked-context-card">
-                          <strong>מסמכים קשורים</strong>
-                          {selectedZone.supportingDocuments.length > 0 ? (
-                            <ul className="bodymap-linked-context-list">
-                              {selectedZone.supportingDocuments.slice(0, 3).map((doc) => (
-                                <li key={doc.id}>
-                                  <span>{normalizeDocumentTitle(doc.title || doc.fileName)}</span>
-                                  <small>{formatDateDisplay(doc.documentDate || doc.uploadedAt || doc.createdAt, '-')}</small>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <small>עדיין אין מסמך שמחובר ישירות לאזור הזה.</small>
-                          )}
-                        </section>
-
-                        <section className="bodymap-linked-context-card">
-                          <strong>תקנות קשורות</strong>
-                          {selectedZone.relatedRegulations.length > 0 ? (
-                            <ul className="bodymap-linked-context-list">
-                              {selectedZone.relatedRegulations.slice(0, 3).map((regulation) => (
-                                <li key={regulation.id || regulation.regulationId || regulation.title}>
-                                  <span>{regulation.title || regulation.regulationTitle || 'תקנה רלוונטית'}</span>
-                                  <small>{regulation.regulationId || regulation.matchLevelLabel || 'התאמה אפשרית'}</small>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <small>עדיין לא זוהתה תקנה קשורה לאזור הזה.</small>
-                          )}
-                        </section>
-
-                        <section className="bodymap-linked-context-card">
+                        <li>
                           <strong>משימות קשורות</strong>
-                          {selectedZoneTasks.length > 0 ? (
-                            <ul className="bodymap-linked-context-list">
-                              {selectedZoneTasks.slice(0, 3).map((task) => (
-                                <li key={task.id}>
-                                  <span>{task.title}</span>
-                                  <small>{taskActionText(task)}</small>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <small>אין כרגע משימות פתוחות שנוצרו מהאזור הזה.</small>
-                          )}
-                        </section>
-                      </div>
+                          <span>{selectedZoneTasks.length > 0 ? `${selectedZoneTasks.length} משימות פתוחות` : 'אין כרגע משימות פתוחות לאזור זה'}</span>
+                        </li>
+                      </ul>
                     </article>
                   ) : (
                     <article className="bodymap-intelligence-card bodymap-empty-card">
@@ -9768,27 +9936,57 @@ function App() {
                           const coords = zone.views[bodyMapView]
                           if (!coords) return null
                           const isSelected = selectedZone?.id === zone.id
+                          const isHovered = hoveredPart === zone.label
+                          const marker = zoneMarkerState(zone)
+                          const markerPosition = getZoneMarkerPosition(coords)
+                          const hoverSymptoms = symptomSuggestionsForZone(zone).slice(0, 3)
+                          const hoverMenuPlacement = getZoneHoverMenuPlacement(coords)
                           return (
-                            <button
-                              key={zone.id}
-                              type="button"
-                              className={`bodymap-zone-button is-${zone.state}${isSelected ? ' is-selected' : ''}`}
-                              style={{
-                                left: `${coords.x}%`,
-                                top: `${coords.y}%`,
-                                width: `${coords.w}%`,
-                                height: `${coords.h}%`,
-                                '--hotspot-radius': coords.radius || '12px',
-                                '--hotspot-rotate': coords.rotate || '0deg',
-                                '--hotspot-clip': coords.clip || 'none',
-                              }}
-                              onClick={() => selectZone(zone)}
-                              onPointerEnter={() => setHoveredPart(zone.label)}
-                              onPointerLeave={() => setHoveredPart('')}
-                              aria-label={`בחר אזור: ${zone.label}`}
-                            >
-                              <span className="hotspot-label">{zone.label}</span>
-                            </button>
+                            <div key={zone.id}>
+                              <button
+                                type="button"
+                                className={`bodymap-zone-button is-${zone.state}${isSelected ? ' is-selected' : ''}`}
+                                style={{
+                                  left: `${coords.x}%`,
+                                  top: `${coords.y}%`,
+                                  width: `${coords.w}%`,
+                                  height: `${coords.h}%`,
+                                  '--hotspot-radius': coords.radius || '12px',
+                                  '--hotspot-rotate': coords.rotate || '0deg',
+                                  '--hotspot-clip': coords.clip || 'none',
+                                }}
+                                onClick={() => selectZone(zone)}
+                                onPointerEnter={() => setHoveredPart(zone.label)}
+                                onPointerLeave={() => setHoveredPart('')}
+                                aria-label={`בחר אזור: ${zone.label}`}
+                              >
+                                <span className="hotspot-label">{zone.label}</span>
+                              </button>
+                              {zone.latestEntry ? (
+                                <span
+                                  className={`bodymap-zone-marker is-${marker.tone} is-${marker.size}`}
+                                  style={markerPosition}
+                                  aria-label={`${zone.label}: ${marker.label}`}
+                                >
+                                  <span className="bodymap-zone-marker-core" />
+                                </span>
+                              ) : null}
+                              {(isHovered || isSelected) ? (
+                                <div
+                                  className={`bodymap-zone-hover-menu is-${hoverMenuPlacement.mode}`}
+                                  style={hoverMenuPlacement}
+                                  onPointerEnter={() => setHoveredPart(zone.label)}
+                                  onPointerLeave={() => setHoveredPart('')}
+                                >
+                                  {hoverSymptoms.map((symptom) => (
+                                    <button key={`${zone.id}-${symptom}`} type="button" onClick={() => applyZoneSymptom(zone, symptom)}>
+                                      {symptom}
+                                    </button>
+                                  ))}
+                                  <button type="button" className="is-subtle" onClick={() => openZoneHistory(zone)}>צפה קודמים</button>
+                                </div>
+                              ) : null}
+                            </div>
                           )
                         })}
                       </div>
@@ -9807,20 +10005,35 @@ function App() {
                     </div>
                   </article>
 
-                  <article className="bodymap-intelligence-card bodymap-history-panel">
+                  <article ref={bodyMapHistoryCardRef} className="bodymap-intelligence-card bodymap-history-panel">
                     <div className="bodymap-card-head">
                       <div>
-                        <span className="bodymap-kicker">היסטוריית פגיעה</span>
+                        <span className="bodymap-kicker">ציר זמן</span>
                         <h2>דיווחים אחרונים</h2>
                       </div>
                     </div>
                     {recentBodyHistory.length > 0 ? (
                       <ul className="bodymap-history-list">
                         {recentBodyHistory.map((entry) => (
-                          <li key={entry.id}>
+                          <li
+                            key={entry.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => {
+                              const zone = bodyMapZoneItems.find((item) => bodyZoneMatchesBodyPart(item, entry.bodyPart))
+                              if (zone) selectZone(zone, { openEditor: false })
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault()
+                                const zone = bodyMapZoneItems.find((item) => bodyZoneMatchesBodyPart(item, entry.bodyPart))
+                                if (zone) selectZone(zone, { openEditor: false })
+                              }
+                            }}
+                          >
                             <small>{formatDateDisplay(entry.occurredAt || entry.updatedAt, '-')}</small>
                             <strong>{entry.bodyPart || 'אזור לא צוין'}</strong>
-                            <span>{entry.severity || 0}/10 · {entry.symptomType || 'תסמין'}</span>
+                            <span>{entry.severity || 0}/10 · {entry.symptomType || 'תסמין'} · {snippet(entry.note || '', 28) || 'ללא הערה נוספת'}</span>
                           </li>
                         ))}
                       </ul>
@@ -9834,100 +10047,6 @@ function App() {
                 </div>
               </div>
 
-              <section className="bodymap-zones-section">
-                <div className="bodymap-section-head">
-                  <div>
-                    <h2>אזורי פגיעה מתועדים</h2>
-                    <p>כל כרטיס מציג מצב אזור, הראיות שמגבות אותו והפעולה המדויקת הבאה.</p>
-                  </div>
-                </div>
-
-                {reportedBodyZones.length === 0 ? (
-                  <section className="bodymap-empty-card">
-                    <h3>עדיין לא דווחו אזורי פגיעה</h3>
-                    <p>סמן אזור בגוף כדי להתחיל לתעד את הפגיעה.</p>
-                  </section>
-                ) : (
-                  <div className="bodymap-zones-grid">
-                    {reportedBodyZones.map((zone) => (
-                      <article
-                        key={zone.id}
-                        className={`bodymap-zone-card is-${zone.state}`}
-                        onClick={() => selectZone(zone)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault()
-                            selectZone(zone)
-                          }
-                        }}
-                      >
-                        <div className="bodymap-zone-card-top">
-                          <div>
-                            <strong>{zone.label}</strong>
-                            <p>
-                              {zone.latestEntry?.symptomType || 'תסמין לא צוין'} · {zone.latestEntry?.severity || 0}/10 · {zone.startedLabel}
-                            </p>
-                          </div>
-                          <span className={`bodymap-zone-state-badge is-${zone.state}`}>{bodyZoneStateLabel[zone.state]}</span>
-                        </div>
-
-                        <div className="bodymap-zone-card-meta">
-                          <small><strong>למה זה חשוב:</strong> {bodyZoneStateExplanation[zone.state]}</small>
-                          <small><strong>מסמכים:</strong> {zone.documentsCount}</small>
-                          <small><strong>תקנה קשורה:</strong> {zone.relatedRegulations[0]?.title || 'טרם זוהתה'}</small>
-                          <small><strong>עוצמת ראיה:</strong> {evidenceStrengthLabel[zone.evidenceStrength]}</small>
-                        </div>
-
-                        <div className="bodymap-zone-card-tags">
-                          {zone.symptomTags.map((tag) => (
-                            <span key={tag} className="bodymap-card-tag">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-
-                        <div className="analysis-card-actions bodymap-card-actions">
-                          <button type="button" className="secondary" onClick={() => handleViewZoneSource(zone)}>
-                            צפה במקור
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => {
-                              if (bodyMapDocs.length === 0) {
-                                void handleLinkDocument(zone, '')
-                                return
-                              }
-                              setBodyMapLinkDialog({
-                                zoneId: zone.id,
-                                entryId: zone.latestEntry?.id || '',
-                                documentId: zone.linkedDocumentIds[0] || zone.supportingDocuments[0]?.id || '',
-                              })
-                            }}
-                          >
-                            קשר למסמך
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => {
-                              selectZone(zone)
-                              void handleLinkRegulation(zone)
-                            }}
-                          >
-                            קשר לתקנה
-                          </button>
-                          <button type="button" className="secondary" onClick={() => void handleCreateZoneTask(zone)}>
-                            צור משימה
-                          </button>
-                        </div>
-                      </article>
-                    ))}
-                  </div>
-                )}
-              </section>
             </>
           )}
 
@@ -10113,7 +10232,7 @@ function App() {
 
       return (
         <article key={finding.id} className={`analysis-finding-card is-${finding.confidenceTone}`}>
-                      <div className="analysis-finding-head">
+          <div className="analysis-finding-head">
             <div>
               <strong>{`אבחון: ${finding.title}`}</strong>
               <p className="analysis-finding-subtitle">{summaryText}</p>
@@ -10129,54 +10248,35 @@ function App() {
             {finding.relatedRegulationIds?.[0] ? <span className="analysis-inline-chip">תקנה: {finding.relatedRegulationIds[0]}</span> : null}
           </div>
 
-          <div className="analysis-finding-primary-row">
-            <button
-              type="button"
-              className="analysis-finding-primary"
-              onClick={() => continueFindingCare(finding)}
-            >
-              המשך טיפול
-            </button>
-          </div>
-
           <div className="analysis-finding-summary-card">
-            <p><strong>זיהוי:</strong> {finding.title}</p>
-            <p><strong>משמעות:</strong> {finding.legalRelevance}</p>
-            <p><strong>חסר:</strong> {finding.missingEvidence}</p>
-            <p><strong>פעולה:</strong> {actionText}</p>
+            <p><strong>למה זה חשוב:</strong> {finding.legalRelevance}</p>
+            <p><strong>מה חסר:</strong> {finding.missingEvidence}</p>
+            <p><strong>מה עושים עכשיו:</strong> {actionText}</p>
+            <p><strong>ראיה תומכת:</strong> {snippet(finding.evidenceSource, 140)}</p>
           </div>
 
-          <div className="analysis-finding-detail-grid">
-            <div className="analysis-source-block">
-              <span className="panel-label">טקסט שהמערכת זיהתה</span>
-              <p>{snippet(finding.evidenceSource, 180)}</p>
+          <button
+            type="button"
+            className="analysis-finding-primary"
+            onClick={() => continueFindingCare(finding)}
+          >
+            המשך טיפול
+          </button>
+
+          <details className="analysis-finding-details">
+            <summary>פרטים נוספים</summary>
+            <div className="analysis-finding-detail-grid">
+              <div className="analysis-source-block">
+                <span className="panel-label">טקסט שהמערכת זיהתה</span>
+                <p>{snippet(finding.evidenceSource, 220)}</p>
+              </div>
+
+              <div className="analysis-explanation-block">
+                <span className="panel-label">למה המערכת זיהתה זאת</span>
+                <p>{finding.explanation}</p>
+              </div>
             </div>
-
-            <div className="analysis-explanation-block">
-              <span className="panel-label">למה המערכת זיהתה זאת</span>
-              <p>{finding.explanation}</p>
-            </div>
-          </div>
-
-          <div className="analysis-card-actions">
-            {renderActionMenu([
-              { label: 'צפה במסמך', onClick: () => openDocumentAnalysisSource(finding.document) },
-              finding.bodyAreaLabel ? { label: 'פתח במפת גוף', onClick: () => openFindingInBodyMap(finding) } : null,
-              finding.createdByRuleId || (Array.isArray(finding.linkedTasks) && finding.linkedTasks.length > 0)
-                ? {
-                    label: finding.linkedTasks.length > 0 ? 'פתח משימה' : 'צור משימה',
-                    onClick: () => {
-                      if (finding.linkedTasks.length > 0 && !finding.createdByRuleId) {
-                        setActivePage('tasks')
-                        return
-                      }
-                      void createTaskFromAnalysisItem(finding)
-                    },
-                  }
-                : null,
-              { label: 'בדוק התאמה לתקנות', onClick: () => openFindingRegulations(finding) },
-            ])}
-          </div>
+          </details>
         </article>
       )
     }
@@ -10289,7 +10389,6 @@ function App() {
                   <button type="button" className="auth-primary-cta" onClick={handleAnalysisPrimaryAction}>
                     {nextAction.ctaLabel}
                   </button>
-                  {renderActionMenu([{ label: 'פתח מסמכים', onClick: () => setActivePage('documents') }])}
                 </div>
               </section>
 
@@ -11279,6 +11378,18 @@ function App() {
     const assistantTurns = simulationMessages.filter((message) => message.role === 'assistant').length
     const simStarted = simulationMessages.length > 0
     const hasReferences = simulationReferences.length > 0
+    const simOpeningStatement =
+      doctorPrepScreenData.openingStatement ||
+      'אני רוצה להסביר בצורה מסודרת מה הבעיה הרפואית המרכזית, איך היא מחמירה, ואיך היא משפיעה בפועל על התפקוד שלי.'
+    const simFocusBullets = Array.isArray(doctorPrepScreenData.speakToDoctor)
+      ? doctorPrepScreenData.speakToDoctor.slice(0, 3)
+      : []
+    const simDoctorRequests = Array.isArray(doctorPrepScreenData.askDoctorToWrite)
+      ? doctorPrepScreenData.askDoctorToWrite.slice(0, 3)
+      : []
+    const simMissingPoints = Array.isArray(doctorPrepScreenData.missingItems)
+      ? doctorPrepScreenData.missingItems.slice(0, 3)
+      : []
     const isVoiceMode = simulationChannel === 'voice'
     const modeLabel = isVoiceMode ? 'שיחה פתוחה קולית' : 'צ׳אט פתוח'
     const simEmptyStateText = isVoiceMode
@@ -11380,6 +11491,43 @@ function App() {
               צ׳אט פתוח
             </button>
           </div>
+
+          <section className="sim-context-panel" aria-label="מסגרת שיחה מומלצת">
+            <div className="sim-context-main">
+              <p className="panel-label">מסגרת שיחה מומלצת</p>
+              <h3>כך כדאי לפתוח את השיחה עם הרופא או עם סוכן ה־AI</h3>
+              <p>{simOpeningStatement}</p>
+            </div>
+            <div className="sim-context-grid">
+              <article className="sim-context-card">
+                <h4>מה להדגיש</h4>
+                <ul>
+                  {simFocusBullets.map((item, index) => (
+                    <li key={`${item}-${index}`}>{item}</li>
+                  ))}
+                  {simFocusBullets.length === 0 ? <li>תאר/י מה כואב, מתי זה מחמיר, ואיך זה משפיע על היום־יום.</li> : null}
+                </ul>
+              </article>
+              <article className="sim-context-card">
+                <h4>מה לבקש לכתוב</h4>
+                <ul>
+                  {simDoctorRequests.map((item, index) => (
+                    <li key={`${item}-${index}`}>{item}</li>
+                  ))}
+                  {simDoctorRequests.length === 0 ? <li>בקש/י תיאור רפואי ברור של ממצא, חומרה, תדירות והשפעה תפקודית.</li> : null}
+                </ul>
+              </article>
+              <article className="sim-context-card is-warning">
+                <h4>מה עדיין חסר</h4>
+                <ul>
+                  {simMissingPoints.map((item, index) => (
+                    <li key={`${item}-${index}`}>{item}</li>
+                  ))}
+                  {simMissingPoints.length === 0 ? <li>כרגע אין חסר בולט. המיקוד הוא בניסוח מדויק וחיזוק הקשר בין ממצא לתפקוד.</li> : null}
+                </ul>
+              </article>
+            </div>
+          </section>
 
           <section className="sim-status-row">
             <div className="sim-status-pill">
@@ -11675,6 +11823,27 @@ function App() {
       return 'אגף השיקום / ביטוח לאומי'
     }
 
+    function regulationOfficialText(card) {
+      const raw = String(card?.description || '').trim()
+      if (raw) return raw
+      return `${card?.title || 'תקנה רלוונטית'}${regulationBadgeLabel(card) ? ` (${regulationBadgeLabel(card)})` : ''}`
+    }
+
+    function regulationDisabilityPercentText(card) {
+      const severityMap = card?.severityMapping && typeof card.severityMapping === 'object' ? card.severityMapping : {}
+      const severityEntries = Object.entries(severityMap).filter(([, value]) => String(value || '').trim())
+      if (severityEntries.length > 0) {
+        return severityEntries
+          .map(([level, value]) => {
+            const normalized = String(level).trim().toLowerCase()
+            const label = normalized === 'low' ? 'קל' : normalized === 'medium' ? 'בינוני' : normalized === 'high' ? 'גבוה' : level
+            return `${label}: ${value}`
+          })
+          .join(' · ')
+      }
+      return 'אחוזי נכות רשמיים עדיין לא הוזנו לסעיף זה במערכת.'
+    }
+
     function viewSupportingDocuments(card) {
       if (!card) return
       if (card.supportingDocuments[0]) {
@@ -11756,7 +11925,7 @@ function App() {
               <button
                 type="button"
                 className="auth-primary-cta guided-primary-cta"
-                onClick={() => setActivePage(openTasksCount > 0 ? 'tasks' : summary.supportingEvidenceCount === 0 ? 'documents' : 'doctor-prep')}
+                onClick={() => setActivePage(openTasksCount > 0 ? 'tasks' : summary.supportingEvidenceCount === 0 ? 'documents' : 'doctorPrep')}
               >
                 {openTasksCount > 0 ? 'המשך למשימות' : summary.supportingEvidenceCount === 0 ? 'המשך למסמכים' : 'המשך להכנה לרופא'}
               </button>
@@ -11793,7 +11962,7 @@ function App() {
                     </div>
                     <div className="rights-regulation-strength">
                       <span className={`rights-strength-pill ${regulationStrengthClass(card)}`}>{card.matchPercent}%</span>
-                      <small>{regulationStrengthLabel(card)}</small>
+                      <small>רמת התאמה · {regulationStrengthLabel(card)}</small>
                     </div>
                   </div>
 
@@ -11804,25 +11973,29 @@ function App() {
                       <small>{regulationBadgeLabel(card) || 'ללא מזהה תקנה מפורש'}</small>
                     </div>
                     <div className="rights-regulation-block">
+                      <span className="panel-label">נוסח הסעיף</span>
+                      <p>{regulationOfficialText(card)}</p>
+                      <small>כך הסעיף נשמר כרגע במאגר התקנות של המערכת.</small>
+                    </div>
+                    <div className="rights-regulation-block">
                       <span className="panel-label">סיכום ראיות</span>
                       <p>{card.evidenceSummary}</p>
                       <small>{card.supportingDocuments.length} מסמכים תומכים</small>
+                    </div>
+                    <div className="rights-regulation-block">
+                      <span className="panel-label">אחוזי נכות / חומרה</span>
+                      <p>{regulationDisabilityPercentText(card)}</p>
+                      <small>
+                        {card.severityLevel
+                          ? `רמת החומרה שזוהתה כרגע: ${card.severityLevel}`
+                          : 'כאשר יוזנו אחוזים רשמיים לסעיף, הם יוצגו כאן.'}
+                      </small>
                     </div>
                     <div className="rights-regulation-block">
                       <span className="panel-label">מה חסר</span>
                       <p>{card.missingEvidence}</p>
                       <small>{card.linkedTasks.length > 0 || card.linkedGaps.length > 0 ? 'קיים פער פתוח הקשור לסעיף זה' : 'לא זוהתה חסימה קריטית'}</small>
                     </div>
-                    <div className="rights-regulation-block">
-                      <span className="panel-label">מפת חומרה</span>
-                      <p>{card.severityLevel ? `רמת חומרה נוכחית: ${card.severityLevel}` : 'טרם חושבה רמת חומרה'}</p>
-                      <small>{card.severityMapping?.[card.severityLevel] || 'נדרשים נתונים נוספים כדי לחשב חומרה מדויקת.'}</small>
-                    </div>
-                  </div>
-
-                  <div className="rights-regulation-meta">
-                    <small><strong>אזור גוף:</strong> {card.bodyAreaLabel || 'לא צוין'}</small>
-                    <small><strong>מקור:</strong> {card.sourceTitle || 'מאגר תקנות פנימי'}</small>
                   </div>
 
                   <div className="rights-regulation-docs">
@@ -11841,25 +12014,16 @@ function App() {
                   </div>
 
                   <div className="rights-regulation-docs">
-                    <span className="panel-label">מסמכים נדרשים</span>
+                    <span className="panel-label">מה נדרש כדי לחזק</span>
                     <div className="rights-doc-pill-row">
                       {card.requiredDocuments?.length > 0 ? (
-                        card.requiredDocuments.slice(0, 4).map((item) => (
+                        card.requiredDocuments.slice(0, 3).map((item) => (
                           <span key={item} className="rights-doc-pill">
                             {item}
                           </span>
                         ))
-                      ) : (
-                        <span className="rights-doc-pill is-empty">לא זוהתה רשימת מסמכים נדרשת ספציפית</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="rights-regulation-docs">
-                    <span className="panel-label">חוסרים שזוהו</span>
-                    <div className="rights-doc-pill-row">
-                      {card.missingItems?.length > 0 ? (
-                        card.missingItems.slice(0, 4).map((item) => (
+                      ) : card.missingItems?.length > 0 ? (
+                        card.missingItems.slice(0, 3).map((item) => (
                           <span key={item} className="rights-doc-pill is-empty">
                             {item}
                           </span>
@@ -11880,11 +12044,6 @@ function App() {
                     <span>{card.nextAction || 'עבור למסך משימות כדי להשלים חוסרים הקשורים לתקנה זו.'}</span>
                   </div>
 
-                  <div className="rights-ai-explanation">
-                    <span className="panel-label">למה המערכת הציעה תקנה זו</span>
-                    <p>{card.explanation}</p>
-                  </div>
-
                   <div className="analysis-card-actions">
                     <button
                       type="button"
@@ -11896,20 +12055,11 @@ function App() {
                         ? 'יוצר...'
                         : regulationPrimaryAction(card).label}
                     </button>
-                    {renderActionMenu([
-                      card.sourceUrl
-                        ? {
-                            label: uiText(currentLanguage, 'app.openOfficialSource'),
-                            href: card.sourceUrl,
-                            target: '_blank',
-                            rel: 'noreferrer',
-                          }
-                        : null,
-                      { label: 'צפה במסמכים תומכים', onClick: () => viewSupportingDocuments(card) },
-                      { label: 'צור משימה', onClick: () => void createMissingEvidenceTask(card), disabled: rightsBusyAction === card.id },
-                      { label: 'הוסף מסמך תומך', onClick: () => addSupportingDocument(card) },
-                      { label: 'צפה במפת גוף', onClick: () => viewBodyMapForRegulation(card) },
-                    ])}
+                    {card.sourceUrl ? (
+                      <a href={card.sourceUrl} target="_blank" rel="noreferrer" className="analysis-source-btn">
+                        {uiText(currentLanguage, 'app.openOfficialSource')}
+                      </a>
+                    ) : null}
                   </div>
                 </article>
               ))}
@@ -11981,8 +12131,21 @@ function App() {
               <input
                 value={knowledgeQuery}
                 onChange={(e) => setKnowledgeQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return
+                  e.preventDefault()
+                  void submitKnowledgeQuery(knowledgeQuery)
+                }}
                 placeholder={uiText(currentLanguage, 'app.searchShortPlaceholder')}
               />
+              <button
+                type="button"
+                className="knowledge-submit-btn"
+                onClick={() => void submitKnowledgeQuery(knowledgeQuery)}
+                disabled={knowledgeAssistant.loading || String(knowledgeQuery || '').trim().length < 2}
+              >
+                {knowledgeAssistant.loading ? 'מחפש…' : 'חפש'}
+              </button>
             </div>
             <p className="knowledge-query-helper">{uiText(currentLanguage, 'knowledge.queryHelper')}</p>
           </div>
@@ -12080,7 +12243,7 @@ function App() {
                       <h3>{formatKnowledgeSourceTitle(source.title)}</h3>
                       <p>{source.topic}</p>
                       <button type="button" className="knowledge-action-btn" onClick={() => openKnowledgeActionModal(source)}>
-                        {uiText(currentLanguage, 'app.action')}
+                        פתח מקור
                       </button>
                     </article>
                   )
@@ -12789,45 +12952,9 @@ function App() {
           : 'נמוך'
     const caseRiskTone =
       caseRiskLevel === 'גבוה' ? 'high' : caseRiskLevel === 'בינוני' ? 'medium' : 'low'
-    const officialResourceLinks = getOfficialResourceLinks(activeClaimTrack)
-    const committeeStats = committeePrepState.data?.stats || {}
-    const journeySteps = [
-      {
-        id: 'documents',
-        label: '01 מסמכים',
-        helper: Number(caseState.totalDocuments || processState.docCount || 0) > 0 ? `${caseState.totalDocuments || processState.docCount || 0} מסמכים בתיק` : 'העלה מסמך ראשון',
-        done: Number(caseState.totalDocuments || processState.docCount || 0) > 0,
-        active: Number(caseState.totalDocuments || processState.docCount || 0) === 0,
-      },
-      {
-        id: 'rights',
-        label: '02 מיפוי לתקנות',
-        helper: Number(caseState.strongMatchesCount || 0) > 0 ? `${caseState.strongMatchesCount || 0} התאמות חזקות` : 'ממתין להתאמות',
-        done: Number(caseState.strongMatchesCount || 0) > 0,
-        active: Number(caseState.totalDocuments || processState.docCount || 0) > 0 && Number(caseState.strongMatchesCount || 0) === 0,
-      },
-      {
-        id: 'body',
-        label: '03 תיעוד תסמינים',
-        helper: Number(processState.bodyEntryCount || 0) > 0 ? `${processState.bodyEntryCount} דיווחים נשמרו` : 'עדכן מפת גוף',
-        done: Number(processState.bodyEntryCount || 0) > 0,
-        active: Number(processState.totalDocuments || processState.docCount || 0) > 0 && Number(processState.bodyEntryCount || 0) === 0,
-      },
-      {
-        id: 'tasks',
-        label: '04 משימות',
-        helper: openTasks.length > 0 ? `${openTasks.length} משימות פתוחות` : 'אין כרגע משימות פתוחות',
-        done: Number(caseState.totalDocuments || processState.docCount || 0) > 0 && openTasks.length === 0,
-        active: openTasks.length > 0,
-      },
-      {
-        id: 'committeePrep',
-        label: '05 הכנה לוועדה',
-        helper: Number(committeeStats.generatedQuestions || 0) > 0 ? `${committeeStats.generatedQuestions} שאלות נוצרו` : 'טרם הופקה הכנה לוועדה',
-        done: Number(committeeStats.generatedQuestions || 0) > 0,
-        active: Number(caseState.totalDocuments || processState.docCount || 0) > 0 && Number(committeeStats.generatedQuestions || 0) === 0,
-      },
-    ]
+    const recentDocuments = [...bodyMapDocs]
+      .sort((a, b) => String(b.documentDate || b.updatedAt || b.uploadedAt || '').localeCompare(String(a.documentDate || a.updatedAt || a.uploadedAt || '')))
+      .slice(0, 4)
 
     function handleDashboardPrimaryAction() {
       const route = nextAction?.route || 'documents'
@@ -12845,166 +12972,98 @@ function App() {
 
     return (
       <main className="app-shell premium-page-shell">
-        <section className="dashboard-home-page">
+        <section className="dashboard-home-page dashboard-home-refined">
           <div className="page-head-row">
             <div>
-              <h1>{dashboard?.heroSummary?.title || 'מה מצב התיק שלי?'}</h1>
-              <p>{dashboard?.heroSummary?.subtitle || 'המערכת מחשבת מצב תיק, מזהה פערים, ומציגה את הצעד הבא המבוסס ביותר.'}</p>
+              <h1>מצב התיק שלך</h1>
+              <p>כל המסמכים, המשימות, התיעוד הרפואי וההכנה לוועדה מרוכזים כאן כדי שתדע מה חזק, מה חסר, ומה הצעד הבא.</p>
+            </div>
+            <div className="page-head-actions">
+              <button type="button" className="auth-primary-cta" onClick={handleDashboardPrimaryAction}>
+                {nextAction?.ctaLabel || 'המשך לשלב הבא'}
+              </button>
             </div>
           </div>
 
-          <section className="dashboard-section-card dashboard-case-state" aria-label="מצב התיק">
-            <div className="dashboard-section-head">
-              <h3>מצב התיק</h3>
-            </div>
-            <article className={`dashboard-case-status is-${caseRiskTone}`}>
-              <strong>{`התיק שלך מוכן ב־${caseState.completionPercent || 0}%`}</strong>
-              <span>{`חסרים ${unresolvedCriticalItemsCount} פריטים קריטיים`}</span>
-              <small>{`סיכון: ${caseRiskLevel}`}</small>
+          <section className="dashboard-compact-stats" aria-label="סיכום מצב התיק">
+            <article className="dashboard-state-metric">
+              <span>מסמכים שהועלו</span>
+              <strong>{caseState.totalDocuments || processState.docCount || 0}</strong>
+              <small>{caseState.analyzedDocuments || 0} נותחו לאחרונה</small>
             </article>
-            <div className="dashboard-state-grid">
-              <article className="dashboard-state-metric">
-                <span>התקדמות</span>
-                <strong>{caseState.completionPercent || 0}%</strong>
-                <small>{caseState.currentStage ? processStageLabel(caseState.currentStage) : 'טרם נקבע שלב'}</small>
-              </article>
-              <article className="dashboard-state-metric">
-                <span>מסמכים</span>
-                <strong>{caseState.totalDocuments || processState.docCount || 0}</strong>
-                <small>{caseState.analyzedDocuments || 0} נותחו פנימית</small>
-              </article>
-              <article className="dashboard-state-metric">
-                <span>התאמות לתקנות</span>
-                <strong>{caseState.strongMatchesCount || 0}</strong>
-                <small>{caseState.weakMatchesCount || 0} חלשות</small>
-              </article>
-              <article className="dashboard-state-metric">
-                <span>סנכרון</span>
-                <strong>{trustBar.sourceState || caseState.syncStatus || 'פנימי בלבד'}</strong>
-                <small>{trustBar.officialIntegration || 'חיבור רשמי לא פעיל כרגע'}</small>
-              </article>
-            </div>
-            <p className="dashboard-inline-note">{trustBar.analysisTransparency || 'מבוסס על ניתוח פנימי של המסמכים והנתונים שהוזנו במערכת.'}</p>
-            {officialSync ? (
-              <div className="dashboard-trust-meta" aria-label="שקיפות מקורות רשמיים">
-                <span className="dashboard-trust-pill">
-                  {officialSync.publicSourcesLabel || 'מקורות ציבוריים רשמיים'}
-                </span>
-                <span className="dashboard-trust-pill dashboard-trust-pill-muted">
-                  {officialSync.freshnessLabel || `עודכן לאחרונה: ${formatDateDisplay(officialSync.generatedAt, 'לא זמין')}`}
-                </span>
-                <span className="dashboard-trust-pill dashboard-trust-pill-muted">
-                  {officialSync.privatePersonalDataSyncLabel || 'ללא חיבור לחשבון האישי'}
-                </span>
-              </div>
-            ) : null}
+            <article className="dashboard-state-metric">
+              <span>מסמכים לחיזוק</span>
+              <strong>{criticalDocumentGapsCount}</strong>
+              <small>{criticalDocumentGapsCount > 0 ? 'דורשים מסמך משלים או ניסוח רפואי חזק יותר' : 'אין כרגע מסמכים חלשים קריטיים'}</small>
+            </article>
+            <article className="dashboard-state-metric">
+              <span>משימות פתוחות</span>
+              <strong>{openTasks.length}</strong>
+              <small>{criticalTasksCount > 0 ? `${criticalTasksCount} בעדיפות גבוהה` : 'אין כרגע משימות דחופות'}</small>
+            </article>
+            <article className="dashboard-state-metric">
+              <span>התאמות לתקנות</span>
+              <strong>{caseState.strongMatchesCount || 0}</strong>
+              <small>{caseState.weakMatchesCount || 0} התאמות עדיין דורשות חיזוק</small>
+            </article>
           </section>
 
-          <section className="dashboard-section-card dashboard-next-action" aria-label="הצעד הבא המומלץ">
-            <div className="dashboard-section-head">
-              <h3>הצעד הבא המומלץ</h3>
+          <section className="dashboard-section-card dashboard-next-action dashboard-next-action-compact" aria-label="הצעד הבא המומלץ">
+            <div className="dashboard-next-action-copy">
+              <span className="dashboard-inline-kicker">הצעד הבא המומלץ</span>
+              <strong className="dashboard-next-action-title">{nextAction?.title || 'פתח את התיק'}</strong>
+              <p>{nextAction?.why || mainBlockerLabel}</p>
+              <small>{nextAction?.description || 'השלם עכשיו את הפריט בעל ההשפעה הגבוהה ביותר על חוזק התיק.'}</small>
             </div>
-            <strong className="dashboard-next-action-title">{nextAction?.title || 'פתח את התיק'}</strong>
-            <p>{nextAction?.why || 'המערכת בחרה את הפעולה הבאה לפי מצב התיק, הפערים והחוזק הראייתי.'}</p>
-            <small>{nextAction?.description || 'מה צריך לעשות עכשיו: להשלים את הפער בעל ההשפעה הגבוהה ביותר.'}</small>
-            <div className="page-head-actions">
+            <div className="dashboard-next-action-aside">
+              <span className={`dashboard-risk-pill is-${caseRiskTone}`}>סיכון: {caseRiskLevel}</span>
               <button type="button" className="auth-primary-cta" onClick={handleDashboardPrimaryAction}>
                 {nextAction?.ctaLabel || 'המשך'}
               </button>
             </div>
           </section>
 
-          <section className="dashboard-section-card" aria-label="פערים קריטיים">
-            <div className="dashboard-section-head">
-              <h3>פערים קריטיים</h3>
-              <button type="button" className="secondary" onClick={() => setActivePage('tasks')}>פתח משימות</button>
-            </div>
-            <ul className="dashboard-list">
-              {criticalGaps.map((gap) => (
-                <li key={gap.id} className={isSupportingDocumentGap(gap) ? 'dashboard-gap-alert is-warning' : ''}>
-                  <strong>{gap.title}</strong>
-                  <span>{gap.whyItMatters}</span>
-                  <small>{gap.suggestedAction}</small>
-                </li>
-              ))}
-              {criticalGaps.length === 0 ? <li>אין פערים קריטיים כרגע.</li> : null}
-            </ul>
-          </section>
-
-          <section className="dashboard-guidance-grid" aria-label="מסלול עבודה וקישורים רשמיים">
-            <article className="dashboard-journey-card">
+          <section className="dashboard-lower-grid dashboard-primary-grid">
+            <article className="dashboard-section-card" aria-label="פערים קריטיים">
               <div className="dashboard-section-head">
-                <h3>מסלול העבודה שלך</h3>
-              </div>
-              <p className="dashboard-inline-note">
-                מסלול פעיל: <strong>{claimTrackLabel(activeClaimTrack)}</strong> · המטרה היא להגיע מוכן לרופא ולוועדה, עם מסמכים חזקים, התאמות לתקנות ופערים סגורים.
-              </p>
-              <div className="dashboard-journey-grid">
-                {journeySteps.map((step) => (
-                  <button
-                    key={step.id}
-                    type="button"
-                    className={[
-                      'dashboard-journey-step',
-                      step.done ? 'is-done' : '',
-                      !step.done && step.active ? 'is-active' : '',
-                    ].filter(Boolean).join(' ')}
-                    onClick={() => setActivePage(step.id)}
-                  >
-                    <strong>{step.label}</strong>
-                    <span>{step.helper}</span>
-                  </button>
-                ))}
-              </div>
-            </article>
-
-            <article className="dashboard-section-card dashboard-links-card">
-              <div className="dashboard-section-head">
-                <h3>מקורות רשמיים שימושיים</h3>
-              </div>
-              <p className="dashboard-inline-note">
-                קישורים ציבוריים למסלול הפעיל שלך. בלי חיבור לחשבון האישי, רק למידע הרשמי שמסביר זכויות, ועדות ומסמכים.
-              </p>
-              <div className="dashboard-links-list">
-                {officialResourceLinks.slice(0, 4).map((link) => (
-                  <article key={link.id} className="dashboard-link-item">
-                    <div className="dashboard-link-copy">
-                      <strong>{link.title}</strong>
-                      <small>{link.description}</small>
-                    </div>
-                    <a href={link.url} target="_blank" rel="noreferrer" className="secondary dashboard-link-action">
-                      פתח מקור רשמי
-                    </a>
-                  </article>
-                ))}
-              </div>
-            </article>
-          </section>
-
-          <section className="dashboard-lower-grid">
-            <article className="dashboard-section-card">
-              <div className="dashboard-section-head">
-                <h3>משימות פתוחות</h3>
+                <h3>מה דורש תשומת לב עכשיו</h3>
               </div>
               <ul className="dashboard-list">
-                {openTasks.map((task) => (
-                  <li key={task.id}>
-                    <strong>{task.title}</strong>
-                    <span>{taskReasonText(task)}</span>
-                    <small>{taskActionText(task)} · {taskSourceText(task)} · {taskPriorityLabel(task)} · {taskStatusLabel(task)}</small>
+                {criticalGaps.slice(0, 3).map((gap) => (
+                  <li key={gap.id} className={isSupportingDocumentGap(gap) ? 'dashboard-gap-alert is-warning' : ''}>
+                    <strong>{gap.title}</strong>
+                    <span>{gap.whyItMatters}</span>
+                    <small>{gap.suggestedAction}</small>
                   </li>
                 ))}
-                {openTasks.length === 0 ? <li>אין משימות פתוחות כרגע.</li> : null}
+                {criticalGaps.length === 0 ? <li>אין פערים קריטיים כרגע.</li> : null}
               </ul>
             </article>
 
             <article className="dashboard-section-card">
               <div className="dashboard-section-head">
-                <h3>מה השתנה לאחרונה</h3>
-                <button type="button" className="secondary" onClick={() => void createTasksFromSystemRecommendation()}>רענן מצב תיק</button>
+                <h3>משימות לטיפול מיידי</h3>
               </div>
               <ul className="dashboard-list">
-                {recentChanges.map((item) => (
+                {openTasks.slice(0, 3).map((task) => (
+                  <li key={task.id}>
+                    <strong>{task.title}</strong>
+                    <span>{taskReasonText(task)}</span>
+                    <small>{taskActionText(task)} · {taskPriorityLabel(task)}</small>
+                  </li>
+                ))}
+                {openTasks.length === 0 ? <li>אין משימות פתוחות כרגע.</li> : null}
+              </ul>
+            </article>
+          </section>
+
+          <section className="dashboard-lower-grid dashboard-secondary-grid">
+            <article className="dashboard-section-card">
+              <div className="dashboard-section-head">
+                <h3>מה השתנה לאחרונה</h3>
+              </div>
+              <ul className="dashboard-list">
+                {recentChanges.slice(0, 5).map((item) => (
                   <li key={item.id}>
                     <strong>{item.title || item.type || 'עדכון מערכת'}</strong>
                     <span>{item.description || item.summary || 'המערכת עדכנה את מצב התיק.'}</span>
@@ -13014,7 +13073,29 @@ function App() {
                 {recentChanges.length === 0 ? <li>עדיין אין פעילות להצגה.</li> : null}
               </ul>
             </article>
+
+            <article className="dashboard-section-card">
+              <div className="dashboard-section-head">
+                <h3>מסמכים אחרונים</h3>
+              </div>
+              <ul className="dashboard-list dashboard-documents-preview-list">
+                {recentDocuments.map((doc) => (
+                  <li key={doc.id}>
+                    <strong>{normalizeDocumentTitle(doc.title || doc.fileName)}</strong>
+                    <span>{doc.type || doc.category || 'מסמך רפואי'} · {formatDateDisplay(doc.documentDate || doc.uploadedAt || doc.createdAt, '-')}</span>
+                    <small>עוצמת ראיה: {documentEvidenceStrengthLabel(doc.evidenceStrength)} · תקנות: {doc.linkedRegulations?.length || 0}</small>
+                  </li>
+                ))}
+                {recentDocuments.length === 0 ? <li>עדיין אין מסמכים להצגה.</li> : null}
+              </ul>
+            </article>
           </section>
+
+          {officialSync ? (
+            <p className="dashboard-inline-note dashboard-footnote">
+              {officialSync.publicSourcesLabel || 'מקורות ציבוריים רשמיים'} · {officialSync.freshnessLabel || `עודכן לאחרונה: ${formatDateDisplay(officialSync.generatedAt, 'לא זמין')}`} · {officialSync.privatePersonalDataSyncLabel || 'ללא חיבור לחשבון האישי'}
+            </p>
+          ) : null}
 
           {dashboardState.loading ? <p className="auth-muted">טוען נתוני דשבורד...</p> : null}
           {dashboardState.error ? <p className="auth-error">{dashboardState.error}</p> : null}
@@ -13191,7 +13272,7 @@ function App() {
         primaryTaskAction(nextTask).onClick()
         return
       }
-      setActivePage('doctor-prep')
+      setActivePage('doctorPrep')
     }
 
     function renderTaskSection(title, helperText, tasks, key) {
@@ -13221,7 +13302,6 @@ function App() {
                 <div className="task-action-meta">
                   <small><strong>מקור:</strong> {taskOriginLabel(task)}</small>
                   <small><strong>למה זה חשוב:</strong> {taskReasonText(task)}</small>
-                  <small><strong>מה צריך לעשות:</strong> {taskActionText(task)}</small>
                   <small><strong>יעד:</strong> {taskDeadlineLabel(task) || 'לא נקבע יעד'}</small>
                 </div>
 
@@ -13229,18 +13309,6 @@ function App() {
                   <button type="button" className="auth-primary-cta task-primary-cta" onClick={primaryTaskAction(task).onClick}>
                     {primaryTaskAction(task).label}
                   </button>
-                  {renderActionMenu([
-                    { label: 'פתח מקור', onClick: () => openTaskSource(task) },
-                    { label: 'צפה במסמך', onClick: () => viewTaskDocument(task) },
-                    { label: 'העלה מסמך', onClick: () => uploadTaskDocument(task) },
-                    {
-                      label: isTaskCompleted(task) ? 'פתח מחדש' : 'סמן כהושלמה',
-                      onClick: () => {
-                        setTasksActionFeedback('')
-                        void toggleTaskDone(task, !isTaskCompleted(task))
-                      },
-                    },
-                  ])}
                 </div>
               </article>
             ))}
@@ -13336,7 +13404,10 @@ function App() {
     const report = doctorPrepScreenData.report
     const summary = report?.summary || {}
     const selectedSpecialty = report?.selectedSpecialty || { label: 'רופא מטפל' }
-    const openTasks = Array.isArray(processState.tasks) ? processState.tasks.filter((task) => isTaskActionable(task)) : []
+    const topDoctorMissing = doctorPrepScreenData.missingItems.slice(0, 3)
+    const topDoctorPrompts = doctorPrepScreenData.askDoctorToWrite.slice(0, 5)
+    const topSpeakPoints = doctorPrepScreenData.speakToDoctor.slice(0, 5)
+    const regulationSupport = doctorPrepScreenData.regulationSupport.slice(0, 4)
 
     if (doctorPrepScreenData.empty) {
       return (
@@ -13371,7 +13442,7 @@ function App() {
           <section className="guided-primary-summary" aria-label="הכנה לרופא">
             <div className="guided-primary-summary-copy">
               <span className="guided-primary-summary-kicker">הכנה לרופא</span>
-              <h1>הכנה לרופא: מה חשוב להגיד, מה חסר, ואיך לדייק את הביקור</h1>
+              <h1>הכנה לרופא: מה להגיד, מה לבקש לכתוב, ואיך להגיע מוכן</h1>
               <p>
                 {doctorPrepScreenData.missingItems[0]
                   ? `החסם המרכזי כרגע: ${doctorPrepScreenData.missingItems[0]}.`
@@ -13391,8 +13462,8 @@ function App() {
                 <strong>{doctorPrepScreenData.missingItems.length}</strong>
                 <span>פערים להשלמה</span>
               </article>
-              <button type="button" className="auth-primary-cta guided-primary-cta" onClick={() => void exportPreparationOutput('doctor')}>
-                הוצא פלט לפני רופא
+              <button type="button" className="auth-primary-cta guided-primary-cta" onClick={() => void openSimulationMode('voice')}>
+                התחל תרגול קולי
               </button>
             </div>
           </section>
@@ -13421,28 +13492,78 @@ function App() {
             </label>
           </section>
 
+          <section className="doctor-prep-action-strip" aria-label="פעולות הכנה לרופא">
+            <article className="doctor-prep-script-card">
+              <div className="doctor-prep-card-head">
+                <h2>כך כדאי לפתוח את השיחה עם הרופא</h2>
+                <p>ניסוח פתיחה קצר, ברור ומקצועי שמבוסס על התיק, התסמינים והחוסרים שזוהו.</p>
+              </div>
+              <blockquote className="doctor-prep-opening-quote">
+                {doctorPrepScreenData.openingStatement || 'אני רוצה לעשות סדר במצב הרפואי, להסביר מה מפריע לי בפועל, ולוודא שהמסמך הבא יתאר נכון את המגבלה וההשפעה שלה על התפקוד.'}
+              </blockquote>
+              <div className="doctor-prep-action-row">
+                <button type="button" className="auth-primary-cta" onClick={() => void openSimulationMode('voice')}>
+                  תרגל עם AI בקול
+                </button>
+                <button type="button" className="secondary" onClick={() => void openSimulationMode('chat')}>
+                  תרגל עם AI בצ׳אט
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() =>
+                    openDoctorWordingHelper(
+                      `${selectedSpecialty.label} לפני ביקור`,
+                      doctorPrepScreenData.openingStatement,
+                    )
+                  }
+                >
+                  דייק ניסוח עם AI
+                </button>
+                <button type="button" className="secondary" onClick={() => void exportPreparationOutput('doctor')}>
+                  הוצא פלט לפני רופא
+                </button>
+              </div>
+            </article>
+
+            <article className="info-card doctor-prep-card doctor-prep-brief-card">
+              <div className="doctor-prep-card-head">
+                <h2>מה דורש תשומת לב עכשיו</h2>
+                <p>שלושת הדברים הכי חשובים לסגור או להגיד בביקור הקרוב.</p>
+              </div>
+              <ul className="doctor-prep-list is-warning">
+                {topDoctorMissing.map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
+                ))}
+                {topDoctorMissing.length === 0 ? <li>כרגע אין חסר בולט, המיקוד הוא בניסוח רפואי ברור וחזק.</li> : null}
+              </ul>
+            </article>
+          </section>
+
           <section className="doctor-prep-grid">
             <article className="info-card doctor-prep-card">
               <div className="doctor-prep-card-head">
-                <h2>מה חשוב להגיד לרופא</h2>
-                <p>נקודות שיגרמו למסמך הרפואי להיות מדויק וחזק יותר.</p>
+                <h2>מה חשוב להגיד לרופא במילים פשוטות</h2>
+                <p>כך תתאר את הבעיה, את ההחמרה, ואת ההשפעה על היום־יום בלי לפספס פרטים חשובים.</p>
               </div>
               <ul className="doctor-prep-list">
-                {(summary.focusBullets || []).map((item, index) => (
+                {topSpeakPoints.map((item, index) => (
                   <li key={`${item}-${index}`}>{item}</li>
                 ))}
+                {topSpeakPoints.length === 0 ? <li>תאר/י מה כואב, מתי מחמיר, ואיך זה מגביל אותך בעבודה וביום־יום.</li> : null}
               </ul>
             </article>
 
             <article className="info-card doctor-prep-card">
               <div className="doctor-prep-card-head">
                 <h2>מה לבקש מהרופא לכתוב</h2>
-                <p>הנחיות ממוקדות למסמך הבא כדי שיתאים יותר טוב לתקנות ולתיק.</p>
+                <p>הנחיות ממוקדות למסמך הבא, בשפה רפואית שתומכת בתיק ובבדיקת הוועדה.</p>
               </div>
               <ul className="doctor-prep-list">
-                {doctorPrepScreenData.doctorPrompts.map((item, index) => (
+                {topDoctorPrompts.map((item, index) => (
                   <li key={`${item}-${index}`}>{item}</li>
                 ))}
+                {topDoctorPrompts.length === 0 ? <li>בקש/י מהרופא לתאר ממצא, חומרה, תדירות והשפעה תפקודית באופן מפורש.</li> : null}
               </ul>
             </article>
 
@@ -13461,7 +13582,7 @@ function App() {
             <article className="info-card doctor-prep-card">
               <div className="doctor-prep-card-head">
                 <h2>מה כבר מחזק את התיק</h2>
-                <p>מסמכים וסעיפי תקנה שכבר מייצרים בסיס טוב.</p>
+                <p>מסמכים וסעיפי תקנה שכבר מייצרים בסיס מקצועי שאפשר לבנות עליו בביקור.</p>
               </div>
               <div className="doctor-prep-chip-wrap">
                 {doctorPrepScreenData.strongestDocuments.map((doc) => (
@@ -13482,6 +13603,21 @@ function App() {
           </section>
 
           <section className="doctor-prep-grid">
+            <article className="info-card doctor-prep-card">
+              <div className="doctor-prep-card-head">
+                <h2>חיבור לתקנות ולתיק</h2>
+                <p>מה בתיעוד שלך כבר מתחבר למסלול, ומה כדאי שהרופא יחזק כדי שהקשר יהיה ברור יותר.</p>
+              </div>
+              <ul className="doctor-prep-list">
+                {regulationSupport.map((item, index) => (
+                  <li key={`${item}-${index}`}>{item}</li>
+                ))}
+                {regulationSupport.length === 0 ? (
+                  <li>עדיין אין חיבור חזק מספיק בין התסמינים, המסמכים והתקנות. כדאי למקד ממצא רפואי + מגבלה תפקודית.</li>
+                ) : null}
+              </ul>
+            </article>
+
             <article className="info-card doctor-prep-card">
               <div className="doctor-prep-card-head">
                 <h2>השפעה תפקודית שחשוב לתאר</h2>
@@ -14128,39 +14264,9 @@ function App() {
               </div>
             ))}
           </nav>
-          {sidebarScrollIndicator.visible ? (
-            <div className="premium-sidebar-scroll-track" aria-hidden="true">
-              <span
-                className="premium-sidebar-scroll-thumb"
-                style={{
-                  height: `${sidebarScrollIndicator.height}px`,
-                  transform: `translateY(${sidebarScrollIndicator.offset}px)`,
-                }}
-              />
-            </div>
-          ) : null}
         </aside>
       )}
-      topBar={(
-        <section className="sticky-case-status-bar" aria-label={uiText(currentLanguage, 'sticky.caseState')}>
-          <div className="sticky-case-status-copy">
-            <p className="sticky-case-status-kicker">{uiText(currentLanguage, 'sticky.caseState')}</p>
-            <h2>{stickyCaseBarTitle}</h2>
-            <div className="sticky-case-status-meta">
-              <span className="sticky-case-status-pill is-readiness">
-                <strong>{uiText(currentLanguage, 'sticky.readiness')}:</strong> {readinessPercent}%
-              </span>
-              <span className="sticky-case-status-pill is-missing">
-                <strong>{uiText(currentLanguage, 'sticky.missing')}:</strong> {stickyMissingLabel}
-              </span>
-            </div>
-            <p className="sticky-case-status-helper">{mainBlockerLabel}</p>
-          </div>
-          <button type="button" className="auth-primary-cta" onClick={handleStickyCaseBarAction}>
-            {currentLanguage === 'en' ? 'Continue' : 'המשך'}
-          </button>
-        </section>
-      )}
+      topBar={null}
       alertBar={null}
       syncBar={null}
       guidance={null}

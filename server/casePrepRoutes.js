@@ -2186,6 +2186,12 @@ function isSupabaseSchemaMismatchError(error) {
   )
 }
 
+function isRecoverableSupabaseWriteError(error) {
+  if (isSupabaseSchemaMismatchError(error)) return true
+  const message = error instanceof Error ? error.message : String(error || '')
+  return /fetch failed|network|timeout|timed out|econnreset|enotfound|socket hang up|failed to fetch/i.test(message)
+}
+
 async function getOrCreateSupabaseProfileRow(ownerUserId) {
   const found = await supabaseAdmin
     .from('case_profiles')
@@ -4843,9 +4849,22 @@ function buildSimpleOfficialAnswer({
     }
     return 'השאלה שלך נוגעת בעיקר לזכויות רכב וניידות, כמו ניידות, התאמות רכב, אביזרי נהיגה או תג חניה.'
   }
-
   if (summary) return takeLeadingSentence(summary, normalizedLanguage === 'en' ? 260 : 220)
   if (topHit) {
+    if (normalizedLanguage !== 'en') {
+      if (intent === 'vehicle') {
+        return `מצאתי מקורות רשמיים על רכב, ניידות והתאמות רכב במסלול ${claimTrackLabel || 'הפעיל'}. עכשיו אפשר להבין מה רלוונטי במקרה שלך ואילו מסמכים כדאי להכין.`
+      }
+      if (intent === 'committee') {
+        return `מצאתי מקורות רשמיים על ועדה רפואית במסלול ${claimTrackLabel || 'הפעיל'}. עכשיו אפשר למקד אילו מסמכים, בדיקות ושלבים חשוב להשלים לפני הוועדה.`
+      }
+      if (intent === 'documents') {
+        return `מצאתי מקורות רשמיים על מסמכים ובדיקות במסלול ${claimTrackLabel || 'הפעיל'}. עכשיו אפשר להבין מה נדרש, מה חסר, ואיזה מסמך יחזק את התיק.`
+      }
+      if (intent === 'appeal') {
+        return `מצאתי מקורות רשמיים על ערעור במסלול ${claimTrackLabel || 'הפעיל'}. עכשיו אפשר לבדוק מועדים, מסמכים נדרשים והשלב הבא בתהליך.`
+      }
+    }
     return normalizedLanguage === 'en'
       ? `An official source relevant to "${question}" was found for the ${claimTrackLabel || 'active'} track.`
       : `מצאתי מקור רשמי רלוונטי לשאלה "${question}" במסלול ${claimTrackLabel || 'הפעיל'}.`
@@ -4891,6 +4910,50 @@ function buildSimpleWhatItMeans({
   return normalizedLanguage === 'en'
     ? 'Refine the question with a body area, committee type, form, or benefit type to focus the official search.'
     : 'כדאי לדייק איבר, סוג ועדה, טופס או מסלול כדי למקד את החיפוש למקור הרשמי המתאים.'
+}
+
+function isWeakKnowledgeTitle(title = '') {
+  const normalized = normalizeString(title).toLowerCase()
+  if (!normalized) return true
+  if (normalized.length < 7) return true
+  return [
+    'medical care',
+    'services',
+    'service',
+    'home',
+    'overview',
+    'general information',
+    'official information',
+  ].includes(normalized)
+}
+
+function shouldUseIntentTitle(title = '', question = '') {
+  const normalizedTitle = normalizeString(title).toLowerCase()
+  const normalizedQuestion = normalizeString(question).toLowerCase()
+  if (isWeakKnowledgeTitle(title)) return true
+  if (!normalizedTitle || !normalizedQuestion) return false
+  if (normalizedQuestion.includes(normalizedTitle) && normalizedTitle.split(/\s+/).length <= 3) return true
+  return false
+}
+
+function buildKnowledgeIntentTitle(question = '', claimTrack = 'general', language = 'he') {
+  const normalizedLanguage = normalizeResponseLanguage(language)
+  const claimTrackLabel = mapClaimTrackLabel(claimTrack)
+  const intent = detectKnowledgeIntent(question)
+
+  if (normalizedLanguage === 'en') {
+    if (intent === 'vehicle') return `Vehicle, mobility, and adaptations - ${claimTrackLabel}`
+    if (intent === 'committee') return `Medical committee guidance - ${claimTrackLabel}`
+    if (intent === 'documents') return `Required documents and medical evidence - ${claimTrackLabel}`
+    if (intent === 'appeal') return `Appeal process guidance - ${claimTrackLabel}`
+    return `Official information for "${question}"`
+  }
+
+  if (intent === 'vehicle') return `רכב, ניידות והתאמות רכב במסלול ${claimTrackLabel}`
+  if (intent === 'committee') return `ועדה רפואית והיערכות במסלול ${claimTrackLabel}`
+  if (intent === 'documents') return `מסמכים רפואיים ותנאים נדרשים במסלול ${claimTrackLabel}`
+  if (intent === 'appeal') return `ערעור והמשך טיפול במסלול ${claimTrackLabel}`
+  return `מידע רשמי עבור "${question}"`
 }
 
 function buildKnowledgeMissingList({
@@ -5023,7 +5086,9 @@ function buildStructuredKnowledgeResponse({
     extractRegulationReference(firstRegulationHit?.title, firstRegulationHit?.summary, firstRegulationHit?.url) ||
     normalizeString(firstRegulationHit?.title) ||
     (normalizedLanguage === 'en' ? 'Official disability regulations' : 'תקנות הנכים')
-  const title = topHit?.title || (normalizedLanguage === 'en' ? `Official information for "${question}"` : `מידע רשמי עבור "${question}"`)
+  const title = !shouldUseIntentTitle(topHit?.title, question)
+    ? topHit.title
+    : buildKnowledgeIntentTitle(question, claimTrack, normalizedLanguage)
   const matchType = detectOfficialMatchType(question, officialHits, Number(confidence?.score || 0))
   const evidenceState = inferEvidenceState(topHit, matchType)
   const plainAnswer = buildSimpleOfficialAnswer({
@@ -5242,8 +5307,14 @@ router.get('/profile', async (req, res) => {
 router.patch('/profile', async (req, res) => {
   const patch = req.body || {}
   if (isCasePrepSupabaseEnabled()) {
-    const profile = await writeProfileSupabase(req, patch)
-    return res.json(profile)
+    try {
+      const profile = await writeProfileSupabase(req, patch)
+      return res.json(profile)
+    } catch (error) {
+      if (!isRecoverableSupabaseWriteError(error)) {
+        throw error
+      }
+    }
   }
   const db = await mutateComputedCasePrepState(req, 'case_track_changed', (draft) => {
     draft.caseProfile = normalizeProfilePatch(patch, draft.caseProfile)
@@ -5329,7 +5400,7 @@ router.patch('/onboarding', async (req, res) => {
       return res.json(onboarding)
     }
   } catch (error) {
-    if (!isSupabaseSchemaMismatchError(error)) {
+    if (!isRecoverableSupabaseWriteError(error)) {
       throw error
     }
   }
@@ -5380,7 +5451,7 @@ router.post('/profile/basic', async (req, res) => {
       ])
       return res.status(201).json({ profile, onboarding })
     } catch (error) {
-      if (!isSupabaseSchemaMismatchError(error)) {
+      if (!isRecoverableSupabaseWriteError(error)) {
         throw error
       }
     }
