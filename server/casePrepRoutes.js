@@ -6488,24 +6488,25 @@ router.post('/knowledge/reindex', async (req, res) => {
   }
 })
 
-router.post('/knowledge/ask', async (req, res) => {
-  const question = normalizeString(req.body?.question)
-  if (!question) return res.status(400).json({ error: 'question is required' })
-
+async function buildKnowledgeAnswerPayload(req, question, options = {}) {
+  const normalizedQuestion = normalizeString(question)
+  if (!normalizedQuestion) {
+    throw new Error(JSON.stringify({ error: 'question is required' }))
+  }
   const db = await readCasePrepState(req)
-  const requestedClaimTrack = resolveClaimTrackFromRequest(req, db)
-  const claimTrack = hasProvidedClaimTrack(req)
+  const requestedClaimTrack = normalizeClaimTrack(options.claimTrack || resolveClaimTrackFromRequest(req, db))
+  const claimTrack = options.claimTrack || hasProvidedClaimTrack(req)
     ? normalizeClaimTrack(requestedClaimTrack)
-    : resolveKnowledgeClaimTrack(requestedClaimTrack, question)
-  const strictOfficial = req.body?.strictOfficial !== false
-  const responseLanguage = normalizeResponseLanguage(req.body?.language)
+    : resolveKnowledgeClaimTrack(requestedClaimTrack, normalizedQuestion)
+  const strictOfficial = typeof options.strictOfficial === 'boolean' ? options.strictOfficial : req.body?.strictOfficial !== false
+  const responseLanguage = normalizeResponseLanguage(options.language || req.body?.language)
   const userContext = buildKnowledgeUserContext(db, claimTrack)
-  const inferredTrack = inferClaimTrackFromQuestion(question)
+  const inferredTrack = inferClaimTrackFromQuestion(normalizedQuestion)
   const needsTrackClarification =
     normalizeClaimTrack(requestedClaimTrack) === 'not_started' &&
     normalizeClaimTrack(inferredTrack) === 'not_started'
-  const tokens = tokenizeQuestion(question)
-  const searchQueries = buildStatusAwareKnowledgeQueries(question, userContext)
+  const tokens = tokenizeQuestion(normalizedQuestion)
+  const searchQueries = buildStatusAwareKnowledgeQueries(normalizedQuestion, userContext)
   const [officialIndexGroups, officialExpandedGroups] = await Promise.all([
     Promise.all(
       searchQueries.map((queryText) =>
@@ -6555,7 +6556,7 @@ router.post('/knowledge/ask', async (req, res) => {
       return {
         id: `local-reg-${normalizeString(item?.id) || randomUUID()}`,
         authority: 'nevo',
-        title: regulationReference || `תקנות הנכים · ${question}`,
+        title: regulationReference || `תקנות הנכים · ${normalizedQuestion}`,
         summary: normalizeString(item?.snippet || item?.text),
         topic: 'regulations',
         url: '/api/regulations/local/html',
@@ -6593,7 +6594,7 @@ router.post('/knowledge/ask', async (req, res) => {
 
   if (regulationHits.length === 0) {
     const fallbackRegulationQueries = uniqStrings([
-      question,
+      normalizedQuestion,
       ...toArray(userContext.bodyAreas),
       ...toArray(userContext.documentDomains),
       ...officialHits.slice(0, 2).map((item) => item.title),
@@ -6668,7 +6669,7 @@ router.post('/knowledge/ask', async (req, res) => {
   else lines.push('לא נמצאה תשובה רשמית ישירה, לכן מוצגים המקורות הרשמיים הקרובים ביותר לשאלה בניסוח הנוכחי.')
   lines.push(
     ...buildIntentSpecificOfficialSummary({
-      question,
+      question: normalizedQuestion,
       officialHits,
       rightsHints,
       context: userContext,
@@ -6709,7 +6710,7 @@ router.post('/knowledge/ask', async (req, res) => {
       ]
 
   const structured = buildStructuredKnowledgeResponse({
-    question,
+    question: normalizedQuestion,
     claimTrack,
     officialHits,
     regulationHits,
@@ -6724,21 +6725,24 @@ router.post('/knowledge/ask', async (req, res) => {
         ? 'low_confidence'
         : 'answered'
   await logOfficialKnowledgeQuery({
-    query: question,
+    query: normalizedQuestion,
     claimTrack,
     processStage: userContext.processStage,
     confidenceScore: confidence.score,
     resultCount: officialHits.length,
-    hadExact: officialHits.some((item) => normalizeString(item?.title).includes(question) || normalizeString(item?.url).includes(question)),
+    hadExact: officialHits.some(
+      (item) =>
+        normalizeString(item?.title).includes(normalizedQuestion) || normalizeString(item?.url).includes(normalizedQuestion),
+    ),
     hadRelated: officialHits.length > 0,
     status: queryStatus,
     clarificationNeeded: officialHits.length === 0 || confidence.score < 0.55,
     sourceIds: sources.map((item) => item.id),
-    topicKey: detectKnowledgeIntent(question) !== 'general' ? detectKnowledgeIntent(question) : question,
+    topicKey: detectKnowledgeIntent(normalizedQuestion) !== 'general' ? detectKnowledgeIntent(normalizedQuestion) : normalizedQuestion,
   }).catch(() => null)
 
-  res.json({
-    question,
+  return {
+    question: normalizedQuestion,
     requestedClaimTrack,
     inferredClaimTrack: inferredTrack,
     claimTrack,
@@ -6797,7 +6801,175 @@ router.post('/knowledge/ask', async (req, res) => {
       localStore: true,
       persistence: searchPolicy?.persistence || (isOfficialKnowledgeLayerEnabled() ? 'vector_store' : 'local_store'),
     },
-  })
+  }
+}
+
+async function buildKnowledgeSyncStatus() {
+  const stats = await getOfficialKnowledgeAdminStats()
+  const runtime = getOfficialKnowledgeRuntimeStatus()
+  return {
+    ok: true,
+    indexedSources: Number(stats?.indexedPagesCount || 0),
+    ready: Number(stats?.indexedPagesCount || 0) > 0,
+    lastCrawlTime: stats?.lastCrawlTime || '',
+    lastPriorityCrawlTime: stats?.lastPriorityCrawlTime || '',
+    runtime: {
+      enabled: Boolean(runtime?.enabled ?? true),
+      localStoreEnabled: Boolean(runtime?.localStoreEnabled ?? true),
+      vectorStoreEnabled: Boolean(runtime?.vectorStoreEnabled),
+      schedulerStarted: Boolean(runtime?.schedulerStarted),
+      lastReindexStartedAt: runtime?.lastReindexStartedAt || '',
+      lastReindexFinishedAt: runtime?.lastReindexFinishedAt || '',
+      lastReindexError: runtime?.lastReindexError || '',
+    },
+    failedPages: toArray(stats?.failedPages).slice(0, 10),
+    lowConfidenceQueries: toArray(stats?.lowConfidenceQueries).slice(0, 10),
+    topUserQueries: toArray(stats?.topUserQueries).slice(0, 10),
+  }
+}
+
+router.get('/knowledge/sync-status', async (_req, res) => {
+  try {
+    const payload = await buildKnowledgeSyncStatus()
+    return res.json(payload)
+  } catch (error) {
+    return res.status(502).json({
+      error: 'knowledge_sync_status_failed',
+      details: error instanceof Error ? error.message : String(error),
+    })
+  }
+})
+
+router.post('/knowledge/sync', async (req, res) => {
+  const expectedToken = normalizeString(process.env.KNOWLEDGE_REINDEX_TOKEN)
+  const incomingToken = normalizeString(req.headers['x-knowledge-token'] || req.body?.token)
+  if (expectedToken && incomingToken !== expectedToken) {
+    return res.status(403).json({ error: 'forbidden' })
+  }
+
+  try {
+    await ensureOfficialKnowledgeSchema()
+    const result = await reindexOfficialKnowledge({
+      forceRefresh: req.body?.forceRefresh !== false,
+      maxPages: Math.max(1, Math.min(500, Number(req.body?.maxPages) || 120)),
+    })
+    const status = await buildKnowledgeSyncStatus()
+    return res.status(202).json({
+      ok: true,
+      sync: result,
+      status,
+    })
+  } catch (error) {
+    return res.status(502).json({
+      error: 'knowledge_sync_failed',
+      details: error instanceof Error ? error.message : String(error),
+    })
+  }
+})
+
+router.get('/knowledge/source-catalog', async (req, res) => {
+  try {
+    const query = normalizeString(req.query?.q)
+    const topic = normalizeString(req.query?.topic).toLowerCase()
+    const limit = Math.max(1, Math.min(100, Number(req.query?.limit) || 40))
+    const db = await readCasePrepState(req)
+    const claimTrack = normalizeClaimTrack(req.query?.claimTrack || resolveClaimTrackFromRequest(req, db))
+    const index = await getOfficialKnowledgeIndex({
+      query,
+      limit: Math.max(limit, 120),
+      forceRefresh: false,
+    }).catch(() => ({ items: [], total: 0, generatedAt: '', cached: true }))
+
+    const items = toArray(index?.items)
+      .filter((item) => isItemRelevantToTrack(item, claimTrack))
+      .filter((item) => !topic || normalizeString(item?.topic).toLowerCase().includes(topic))
+      .slice(0, limit)
+      .map((item) => ({
+        id: item.id,
+        title: normalizeString(item.title || 'מקור רשמי'),
+        authority: item.authority || item.sourceOrg || 'other',
+        authorityLabel: mapSourceOrgLabel(item.authority || item.sourceOrg || 'other'),
+        topic: item.topic || '',
+        url: item.url || '',
+        verifiedAt: item.verifiedAt || '',
+        sourceType: item.sourceType || 'official',
+      }))
+
+    return res.json({
+      ok: true,
+      query,
+      topic,
+      claimTrack,
+      claimTrackLabel: mapClaimTrackLabel(claimTrack),
+      total: items.length,
+      items,
+    })
+  } catch (error) {
+    return res.status(502).json({
+      error: 'knowledge_source_catalog_failed',
+      details: error instanceof Error ? error.message : String(error),
+    })
+  }
+})
+
+router.post('/knowledge/query', async (req, res) => {
+  const question = normalizeString(req.body?.question)
+  if (!question) return res.status(400).json({ error: 'question is required' })
+
+  try {
+    const result = await buildKnowledgeAnswerPayload(req, question, {
+      claimTrack: req.body?.claimTrack,
+      strictOfficial: req.body?.strictOfficial !== false,
+      language: req.body?.language,
+    })
+    const sync = await buildKnowledgeSyncStatus().catch(() => ({ ok: false, ready: false, indexedSources: 0 }))
+    return res.json({
+      ok: true,
+      route: result.route_resolution,
+      sync,
+      answer: {
+        title: result.title,
+        short: result.plain_answer,
+        practicalMeaning: result.what_it_means,
+        whyItMatters: result.why_it_matters,
+        missingToRefine: result.what_is_missing,
+        nextSteps: result.next_steps,
+        requiredDocuments: result.required_documents,
+        doctorQuestions: result.doctor_questions,
+        relatedTopics: result.related_topics,
+        confidence: result.confidence,
+        regulationReference: result.regulation_reference,
+      },
+      userContext: result.userContext,
+      sources: result.sources,
+      sourcePolicy: result.sourcePolicy,
+      raw: result,
+    })
+  } catch (error) {
+    const details = error instanceof Error ? error.message : String(error)
+    return res.status(502).json({
+      error: 'knowledge_query_failed',
+      details,
+    })
+  }
+})
+
+router.post('/knowledge/ask', async (req, res) => {
+  const question = normalizeString(req.body?.question)
+  if (!question) return res.status(400).json({ error: 'question is required' })
+
+  try {
+    const result = await buildKnowledgeAnswerPayload(req, question)
+    return res.json(result)
+  } catch (error) {
+    const details = error instanceof Error ? error.message : String(error)
+    try {
+      const parsed = JSON.parse(details)
+      return res.status(400).json(parsed)
+    } catch {
+      return res.status(502).json({ error: 'knowledge_ask_failed', details })
+    }
+  }
 })
 
 router.get('/documents', async (req, res) => {
