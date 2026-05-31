@@ -199,7 +199,21 @@ export async function searchLocalRegulation(query, { limit = 20 } = {}) {
     }
   }
 
-  const doc = await parseLocalRegulationFile()
+  let doc
+  try {
+    doc = await parseLocalRegulationFile()
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error
+
+    return {
+      query: trimmedQuery,
+      total: 0,
+      sourceTitle: 'תקנות הנכים - קובץ מקומי אינו מותקן',
+      sourceFile: LOCAL_FILE_NAME,
+      sourceUnavailable: true,
+      results: [],
+    }
+  }
   const normalizedQuery = trimmedQuery.toLowerCase()
 
   const results = doc.blocks
